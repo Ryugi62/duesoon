@@ -36,6 +36,19 @@ test('state needs sign-in, saves, and enforces 3 free reminders', async () => {
   assert.equal(Object.keys(r.state.saved).length, 4);
 });
 
+test('A13 server: spent reminders free their slot, in the viewer timezone', async () => {
+  const d = mk();
+  const snap = (id, due = '2027-01-20') => ({ id, name: id, due, url: 'https://x.org' });
+  const saved = { t: snap('t', '2026-12-26'), a: snap('a'), b: snap('b'), c: snap('c'), e: snap('e') };
+  const put = (reminders, tz = -540) => call(d, 'PUT', 'me', 'alice', { state: { saved, reminders }, tz });
+  assert.equal((await put({ t: 1, a: 1, b: 1 }))[0], 200);
+  assert.equal((await put({ t: 1, a: 1, b: 1, c: 1 }))[0], 200, 'the one closing today does not count');
+  assert.equal((await put({ t: 1, a: 1, b: 1, c: 1, e: 1 }))[0], 402);
+  // Travelling west makes "today" "tomorrow" again: saving must keep working, only adding is refused.
+  assert.equal((await put({ t: 1, a: 1, b: 1, c: 1 }, 600))[0], 200);
+  assert.equal((await put({ t: 1, a: 1, b: 1, c: 1, e: 1 }, 600))[0], 402);
+});
+
 test('A7/A8 reviews: closed only, one per account, uid hidden', async () => {
   const d = mk();
   const rv = { contestId: 'old', stars: 4, paid: 'yes', replied: 'na', text: 'ok' };

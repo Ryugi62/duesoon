@@ -108,7 +108,7 @@ function agoText() {
 
 function detail(id) {
   const c = findContest(id);
-  if (!c) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>This contest isn't listed anymore</h2><p>It may have been removed by its host.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>`;
+  if (!c) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>This contest isn't listed anymore</h2><p>It was removed, or the link is wrong.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>`;
   const n = D.daysLeft(c, now(), tz());
   const dl = D.deadlineText(c, tz());
   const prize = D.prizeText(c);
@@ -133,7 +133,7 @@ function reviewsBlock(c) {
   const sum = D.reviewSummary(list);
   const mine = list.find((x) => x.mine);
   if (!sum.count) {
-    h += `<p class="p" style="margin:8px 0 12px;color:var(--sub)">No reviews yet.${closed ? ' Joined this one? Be the first.' : ' Reviews open after it closes.'}</p>`;
+    h += `<p class="p bal" style="margin:8px 0 12px;color:var(--sub)">No reviews yet.${closed ? ' Joined this one? Be the first.' : ' Reviews open after it closes.'}</p>`;
   } else {
     h += `<div class="p" style="display:flex;align-items:center;gap:10px;margin:8px 0 4px"><b style="font-size:28px">${sum.avg.toFixed(1)}</b><span class="stars" aria-label="${sum.avg} out of 5">${D.starsText(sum.avg)}</span><span class="note">${sum.count} review${sum.count > 1 ? 's' : ''}</span></div>`;
     if (sum.decided) h += `<div class="p note" style="margin-bottom:8px">Prizes paid on time: <b style="color:var(--tx)">${sum.paid} of ${sum.decided}</b> who won</div>`;
@@ -150,14 +150,14 @@ function saved() {
   if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest. We'll remind you before it closes.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>` + nav(1);
   const open = items.filter((c) => !D.isClosed(c, now())).sort((a, b) => D.deadlineMs(a) - D.deadlineMs(b));
   const closed = items.filter((c) => D.isClosed(c, now())).sort((a, b) => D.deadlineMs(b) - D.deadlineMs(a));
-  const on = D.remindersOn(S.state);
+  const on = D.remindersOn(S.state, now(), tz());
   h += S.state.unlimited
     ? `<div class="ban" style="margin-top:12px"><span>Reminders on for ${on} saved</span><span class="note">Unlimited</span></div>`
     : `<div class="ban" style="margin-top:12px"><span>Reminders on for ${Math.min(on, D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free</span><button class="lnk" data-act="unlock">All for ${D.PRICE_REMINDERS} Pi</button></div>`;
   h += open.map((c) => {
     const n = D.daysLeft(c, now(), tz());
     const days = S.state.reminders[c.id] || 0;
-    return `<div class="swipe" data-swipe="${esc(c.id)}"><div class="swipe-del" aria-hidden="true">Remove</div><div class="row tap" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${esc(D.reminderText(days))}</div></div><div class="rt"><span class="cd ${D.isHot(n) ? 'hot' : ''}">${D.pillText(n)}</span><button class="togb" data-act="remind" data-id="${esc(c.id)}" aria-label="Reminder for ${esc(c.name)}"><span class="tog" role="switch" aria-checked="${!!days}"></span></button></div></div></div>`;
+    return `<div class="swipe" data-swipe="${esc(c.id)}"><div class="swipe-del" aria-hidden="true">Remove</div><div class="row tap" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s wrap">${esc(D.savedText(c, days, now(), tz()))}</div></div><div class="rt"><span class="cd ${D.isHot(n) ? 'hot' : ''}">${D.pillText(n)}</span>${D.canRemind(c, now(), tz()) ? `<button class="togb" data-act="remind" data-id="${esc(c.id)}" aria-label="Reminder for ${esc(c.name)}"><span class="tog" role="switch" aria-checked="${!!days}"></span></button>` : ''}</div></div></div>`;
   }).join('');
   if (closed.length) {
     h += `<h2 class="sec">Closed</h2>` + closed.map((c) => `<div class="row tap closed" data-go="#/review/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${esc(D.closedText(c))} · Leave a review?</div></div></div>`).join('');
@@ -288,11 +288,11 @@ function syncMarks(id) {
     if (el.classList.contains('ib')) el.setAttribute('aria-pressed', String(on));
     el.querySelector('.tog')?.setAttribute('aria-checked', String(on));
     const s = el.closest('.row')?.querySelector('.s');
-    if (s && parseRoute().name === 'saved') s.textContent = D.reminderText(S.state.reminders[id] || 0);
+    if (s && S.state.saved[id] && parseRoute().name === 'saved') s.textContent = D.savedText(S.state.saved[id], S.state.reminders[id] || 0, now(), tz());
   }
   if (parseRoute().name === 'saved') {
     const ban = $app.querySelector('.ban span');
-    if (ban) ban.textContent = S.state.unlimited ? `Reminders on for ${D.remindersOn(S.state)} saved` : `Reminders on for ${Math.min(D.remindersOn(S.state), D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free`;
+    if (ban) ban.textContent = S.state.unlimited ? `Reminders on for ${D.remindersOn(S.state, now(), tz())} saved` : `Reminders on for ${Math.min(D.remindersOn(S.state, now(), tz()), D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free`;
   }
 }
 
@@ -324,7 +324,7 @@ function openSheet(inner) {
   dimEl.onclick = () => closeSheet();
   requestAnimationFrame(() => { dimEl.classList.add('open'); sheetEl.classList.add('open'); sheetEl.querySelector('.btn')?.focus({ preventScroll: true }); });
   let y0 = null, dy = 0;
-  sheetEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; y0 = e.clientY; dy = 0; sheetEl.style.transition = 'none'; sheetEl.setPointerCapture(e.pointerId); });
+  sheetEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a')) return; y0 = e.clientY; dy = 0; sheetEl.style.transition = 'none'; sheetEl.setPointerCapture(e.pointerId); });
   sheetEl.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); sheetEl.style.transform = `translate(-50%, ${dy}px)`; });
   const end = () => { if (y0 == null) return; y0 = null; sheetEl.style.transition = ''; sheetEl.style.transform = ''; if (dy > 80) closeSheet(); };
   sheetEl.addEventListener('pointerup', end); sheetEl.addEventListener('pointercancel', end);
@@ -341,15 +341,17 @@ function closeSheet(instant) {
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetEl) closeSheet(); });
 
+// The page footer sits under hundreds of rows, so the sheets carry the same link.
+const SHEET_ABOUT = '<a class="not" href="#/about" data-act="sheet-about">About · Privacy</a>';
 const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to post a contest', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account' };
 function requireSignIn(reason, after) {
   if (S.user) return after();
-  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>`);
+  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>${SHEET_ABOUT}`);
   pendingAfter = after;
 }
 let pendingAfter = null;
 function outsideSheet() {
-  openSheet(`<h2>Sign in works in Pi Browser</h2><p class="note" style="margin:8px 0 20px">You can browse every contest here. To save and get reminders, open Duesoon in Pi Browser on your phone.</p><button class="btn ghost" data-act="copy-link">Copy link</button>`);
+  openSheet(`<h2>Sign in works in Pi Browser</h2><p class="note" style="margin:8px 0 20px">You can browse every contest here. To save and get reminders, open Duesoon in Pi Browser on your phone.</p><button class="btn ghost" data-act="copy-link">Copy link</button>${SHEET_ABOUT}`);
 }
 
 // ---------- sign in ----------
@@ -425,10 +427,10 @@ function toggleSave(c) {
   });
 }
 function toggleRemind(c) {
+  if (!S.state.reminders[c.id] && !D.canRemind(c, now(), tz())) return toast(D.isClosed(c, now()) ? 'This one is closed.' : D.TOO_LATE_TEXT);
   requireSignIn('remind', () => {
     if (S.state.reminders[c.id]) return commit([{ type: 'remind', id: c.id, days: 0 }]);
-    if (D.isClosed(c, now())) return toast('This one is closed.');
-    if (!D.canTurnOnReminder(S.state)) return toast(`${D.FREE_REMINDERS} free reminders used.`, { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
+    if (!D.canTurnOnReminder(S.state, now(), tz())) return toast(`${D.FREE_REMINDERS} free reminders used.`, { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
     const days = D.defaultReminderDays(D.daysLeft(c, now(), tz()));
     const ops = isSaved(c.id) ? [] : [{ type: 'save', id: c.id, snap: D.snapOf(c) }];
     ops.push({ type: 'remind', id: c.id, days });
@@ -555,6 +557,7 @@ document.addEventListener('click', (e) => {
     case 'signin': requireSignIn('signin', null); break;
     case 'do-signin': signIn(); break;
     case 'close-sheet': pendingAfter = null; closeSheet(); break;
+    case 'sheet-about': pendingAfter = null; closeSheet(true); break; // the link itself navigates
     case 'copy-link': navigator.clipboard?.writeText(location.origin + '/').then(() => { closeSheet(); toast('Link copied'); }, () => toast(location.origin)); break;
     case 'back': if (navs > 0) history.back(); else location.hash = '#/'; break;
     case 'open': pi.openUrl(t.dataset.url); break;

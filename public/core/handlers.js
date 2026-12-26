@@ -37,7 +37,10 @@ export async function putState(deps, token, body) {
   const u = await me(deps, token);
   const prev = (await deps.store.get(`state/${u.uid}.json`)) || {};
   const next = cleanState(body?.state, prev);
-  if (!next.unlimited && D.remindersOn(next) > D.FREE_REMINDERS) throw new HttpError(402, 'reminders_need_unlock');
+  // "Today" depends on where the viewer is. Refuse only adding past the free ones, never a plain save.
+  const tz = Number.isFinite(body?.tz) && Math.abs(body.tz) <= 840 ? body.tz : 0;
+  const on = D.remindersOn(next, deps.now(), tz);
+  if (!next.unlimited && on > D.FREE_REMINDERS && on > D.remindersOn(prev, deps.now(), tz)) throw new HttpError(402, 'reminders_need_unlock');
   next.updated = deps.now();
   await deps.store.put(`state/${u.uid}.json`, next);
   return { state: next, seq: body?.seq ?? null };

@@ -38,9 +38,24 @@ test('A3 subline drops prize when none and source when narrow', () => {
 
 test('A6 reminder quota', () => {
   const s = { saved: {}, reminders: { a: 1, b: 3, c: 1 } };
-  assert.equal(D.canTurnOnReminder(s), false);
-  assert.equal(D.canTurnOnReminder({ ...s, unlimited: true }), true);
-  assert.equal(D.canTurnOnReminder({ reminders: { a: 1 } }), true);
+  assert.equal(D.canTurnOnReminder(s, now, KST), false);
+  assert.equal(D.canTurnOnReminder({ ...s, unlimited: true }, now, KST), true);
+  assert.equal(D.canTurnOnReminder({ reminders: { a: 1 } }, now, KST), true);
+});
+
+test('A13 a contest closing today cannot hold a reminder', () => {
+  const today = c({ id: 't', due: '2026-12-26' }), old = c({ id: 'o', due: '2026-12-20' }), next = c({ id: 'n', due: '2026-12-27' });
+  assert.equal(D.canRemind(today, now, KST), false);
+  assert.equal(D.canRemind(old, now, KST), false);
+  assert.equal(D.canRemind(next, now, KST), true);
+  // reminders whose day has come (or gone) give their free slot back
+  const s = { saved: { t: today, o: old, n: next }, reminders: { t: 1, o: 3, n: 1 } };
+  assert.equal(D.remindersOn(s, now, KST), 1);
+  assert.equal(D.canTurnOnReminder(s, now, KST), true);
+  assert.equal(D.savedText(today, 0, now, KST), 'Closes today, too late for a reminder');
+  assert.equal(D.savedText(today, 1, now, KST), 'Closes today');
+  assert.equal(D.savedText(next, 1, now, KST), 'Reminder 1 day before');
+  assert.equal(D.savedText(next, 0, now, KST), 'Reminder off');
 });
 
 test('A7 review only after close; stars required', () => {

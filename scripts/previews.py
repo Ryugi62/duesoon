@@ -1,13 +1,18 @@
 """Make the three 1280x720 store previews from real app screens (demo mode).
 
-Usage: python3 scripts/previews.py BASE_URL
+Usage: python3 scripts/previews.py BASE_URL [--only 2]
+The reviews in preview 2 are made up, so they sit on a made-up contest (tests/sample.py), never on a real one.
 Layout follows the designer's 미리보기.html: logo 72, headline 64, one line 24, phone frame with the real app.
 """
 import asyncio, sys, base64
 from pathlib import Path
 from playwright.async_api import async_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tests'))
+from sample import SAMPLE, add_contests
+
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8817/'
+ONLY = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''
 OUT = Path(__file__).resolve().parent.parent / 'public'
 SLIDES = [
     ('Never miss<br>a deadline.', 'Hackathons and grants worldwide, soonest first. Save, get reminded, read reviews from verified Pioneers.'),
@@ -30,6 +35,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme='dark')
+        await add_contests(ctx, SAMPLE)
         pg = await ctx.new_page()
         q = f'{BASE}?demo=1&theme=dark&user=pioneer_kim'
         await pg.goto(q); await pg.evaluate('localStorage.clear()'); await pg.goto(q)
@@ -40,7 +46,7 @@ async def main():
                 await pg.locator('.row [data-act=save]').nth(i).click()
         s1 = await grab(pg, q, signin)
         # a closed contest with two reviews from two demo accounts
-        cid = await pg.evaluate("window.DUESOON_DATA.contests.filter(c => Date.parse(c.due) < Date.now() - 2*864e5 && c.src==='Devpost')[0].id")
+        cid = SAMPLE['id']
         for user, stars, paid, text in [('pioneer_kim', 5, 'yes', 'Judges replied on Discord within a day. Prize arrived 3 weeks after results.'), ('ana_builds', 4, 'na', 'Clear rules and a fair timeline. Mentors were around on weekends.')]:
             u = f'{BASE}?demo=1&theme=dark&user={user}#/review/{cid}'
             await pg.goto(u); await pg.wait_for_selector('.top')
@@ -62,6 +68,8 @@ async def main():
 
         sp = await b.new_page(viewport={'width': 1280, 'height': 720})
         for k, (shot, (head, line)) in enumerate(zip([s1, s2, s3], SLIDES), 1):
+            if ONLY and str(k) != ONLY:
+                continue
             img = base64.b64encode(shot).decode()
             html = f'''<!doctype html><meta charset="utf-8"><style>
 *{{margin:0;box-sizing:border-box}}body{{width:1280px;height:720px;background:#000;color:#f5f5f7;font-family:Inter,-apple-system,system-ui,sans-serif;display:flex;align-items:center;padding:0 96px;gap:72px;overflow:hidden}}

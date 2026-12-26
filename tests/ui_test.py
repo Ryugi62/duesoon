@@ -4,7 +4,9 @@ Usage: python3 tests/ui_test.py BASE_URL [--shots DIR] [--engines chromium,webki
 Demo mode (?demo=1) runs the real server rules in the browser with a fake Pi wallet.
 """
 import asyncio, sys, json, os
+from datetime import datetime, timedelta, timezone
 from playwright.async_api import async_playwright
+from sample import SAMPLE, add_contests
 
 BASE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'http://localhost:8817/'
 SHOTS = sys.argv[sys.argv.index('--shots') + 1] if '--shots' in sys.argv else 'tests/shots'
@@ -20,8 +22,9 @@ def check(ok, what):
         print('  FAIL', what)
 
 
-async def page_for(browser, w, h, theme, q=''):
+async def page_for(browser, w, h, theme, q='', extra=()):
     ctx = await browser.new_context(viewport={'width': w, 'height': h}, color_scheme='light' if theme == 'light' else 'dark')
+    await add_contests(ctx, SAMPLE, *extra)
     pg = await ctx.new_page()
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -39,8 +42,81 @@ async def sign_in(pg):
     await pg.wait_for_selector('.av')
 
 
+def due_in(days):
+    return (datetime.now(timezone(timedelta(hours=9))) + timedelta(days=days)).strftime('%Y-%m-%d')
+
+
+async def designer_fixes(browser, eng, w, h, theme):
+    """Section 8 of the design notes: about link in sheets, balanced text, toast button height, contests closing today."""
+    tag = f'{eng} {w} {theme}'
+    today = [{**SAMPLE, 'id': f'today-{k}', 'name': f'Sample Closing Today {k}', 'due': due_in(0)} for k in (1, 2)]
+    ctx, pg, errs = await page_for(browser, w, h, theme, extra=today)
+    base = f'{BASE}?demo=1&theme={theme}'
+    css = 'e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return {h: r.height, size: c.fontSize, color: c.color, wrap: c.textWrapStyle || c.textWrap, mid: (r.left + r.right) / 2, bottom: r.bottom} }'
+    sub = await pg.evaluate("() => { const e = document.createElement('i'); e.style.color = 'var(--sub)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c }")
+    foot = await pg.locator('.foot a').evaluate(css)
+    check(foot['color'] == sub, f'{tag}: footer link uses the sub color')
+    # 1 about link in the sign-in sheet
+    await pg.click('.top [data-act=signin]'); await pg.wait_for_selector('.sheet.open'); await pg.wait_for_timeout(300)
+    a = await pg.locator('.sheet a').evaluate(css)
+    check(a['h'] >= 44 and a['size'] == '13px' and a['color'] == sub and abs(a['mid'] - w / 2) <= 1 and a['bottom'] <= h, f'{tag}: sheet about link 44 high, 13px, centered {a}')
+    check(await pg.evaluate("document.querySelector('.sheet').lastElementChild.matches('a')"), f'{tag}: about link is last in the sheet')
+    await pg.click('.sheet a'); await pg.wait_for_selector('.about')
+    check(await pg.locator('.sheet, .dim').count() == 0, f'{tag}: about link closes the sheet')
+    gap = await pg.evaluate("document.querySelector('.about p').getBoundingClientRect().top - document.querySelector('.about h1').getBoundingClientRect().bottom")
+    check(gap == 8, f'{tag}: 8 under the About title ({gap})')
+    await shot(pg, '16-about', eng, w, theme)
+    await pg.click('[data-act=back]'); await pg.wait_for_selector('.chips')
+    # 4 removed contest, open contest without reviews
+    await pg.goto(base + '#/c/nope'); await pg.wait_for_selector('.ctr')
+    check(await pg.inner_text('.ctr p') == 'It was removed, or the link is wrong.', f'{tag}: removed text')
+    for s in ('.ctr h2', '.ctr p'):
+        check('balance' in (await pg.locator(s).evaluate(css))['wrap'], f'{tag}: {s} balanced')
+    await shot(pg, '17-removed', eng, w, theme)
+    # 5 closing today: the bell says so without asking to sign in, and nothing turns on
+    await pg.goto(base + '#/c/today-1'); await pg.wait_for_selector('.bar'); await pg.wait_for_selector('.bal')
+    check('balance' in (await pg.locator('.bal').evaluate(css))['wrap'], f'{tag}: no-reviews line balanced')
+    await pg.click('.bar [data-act=remind]'); await pg.wait_for_selector('#toast.show')
+    check(await pg.inner_text('#toast') == 'Closes today, too late for a reminder' and await pg.locator('.sheet').count() == 0, f'{tag}: too-late toast, no sheet')
+    check(await pg.get_attribute('.bar [data-act=remind]', 'aria-pressed') == 'false', f'{tag}: bell stays off')
+    await shot(pg, '18-today-detail', eng, w, theme)
+    await pg.goto(base + '#/'); await pg.wait_for_selector('.chips'); await sign_in(pg)
+    # today-1 saved without a reminder, today-2 with one set earlier, plus two that can still ring
+    ids = await pg.evaluate("() => { const {S, D} = window.__duesoon; const now = Date.now(); const l = window.DUESOON_DATA.contests; const ring = l.filter(c => D.canRemind(c, now)).slice(0, 4); const st = {saved: {}, reminders: {}, unlimited: false}; for (const c of [...l.filter(c => c.id.startsWith('today-')), ...ring]) st.saved[c.id] = D.snapOf(c); st.reminders['today-2'] = 1; st.reminders[ring[0].id] = 1; st.reminders[ring[1].id] = 1; const db = JSON.parse(localStorage.getItem('duesoon-demo-store') || '{}'); db['state/demo-kim_tae.json'] = st; localStorage.setItem('duesoon-demo-store', JSON.stringify(db)); return ring.map(c => c.id); }")
+    await pg.goto(base + '#/saved'); await pg.reload(); await pg.wait_for_selector('.av'); await pg.wait_for_selector('.swipe')
+    sub1, sub2 = [await pg.inner_text(f'[data-swipe="{i}"] .s') for i in ('today-1', 'today-2')]
+    check(sub1 == 'Closes today, too late for a reminder' and sub2 == 'Closes today', f'{tag}: saved lines today ({sub1} / {sub2})')
+    check(await pg.locator('[data-swipe^="today-"] .togb').count() == 0, f'{tag}: no switch on today rows')
+    check(await pg.evaluate("[...document.querySelectorAll('[data-swipe^=today-] .s')].every(e => e.scrollWidth <= e.clientWidth)"), f'{tag}: today line not cut')
+    check('2 of 3 free' in await pg.inner_text('.ban'), f'{tag}: today reminder not counted')
+    await pg.wait_for_timeout(300); await pg.evaluate("document.getElementById('toast')?.classList.remove('show')")
+    await shot(pg, '19-saved-today', eng, w, theme)
+    await pg.click(f'[data-swipe="{ids[2]}"] .togb'); await pg.wait_for_timeout(700)
+    check('3 of 3 free' in await pg.inner_text('.ban') and await pg.get_attribute(f'[data-swipe="{ids[2]}"] .tog', 'aria-checked') == 'true', f'{tag}: third ringing reminder accepted by the server')
+    # 3 toast button
+    await pg.click(f'[data-swipe="{ids[3]}"] .togb'); await pg.wait_for_selector('#toast.show #toast-act'); await pg.wait_for_timeout(250)
+    t = await pg.evaluate("[document.querySelector('#toast').offsetHeight, document.querySelector('#toast-act').offsetHeight]")
+    check(t[0] == 58 and t[1] == 44, f'{tag}: toast 58 high, its button 44 {t}')
+    await shot(pg, '20-toast', eng, w, theme)
+    check(not errs, f'{tag}: no page errors 3 {errs[:2]}')
+    await ctx.close()
+    # 1 same link in the outside sheet
+    ctx, pg, errs = await page_for(browser, w, h, theme, '&outside=1')
+    await pg.click('.top [data-act=signin]'); await pg.click('[data-act=do-signin]'); await pg.wait_for_selector('text=Sign in works in Pi Browser'); await pg.wait_for_timeout(300)
+    a = await pg.locator('.sheet a').evaluate(css)
+    check(a['h'] >= 44 and a['bottom'] <= h, f'{tag}: outside sheet about link {a}')
+    await pg.click('.sheet a'); await pg.wait_for_selector('.about')
+    check(await pg.locator('.sheet').count() == 0, f'{tag}: outside sheet closes')
+    await ctx.close()
+
+
 async def closed_id(pg):
-    return await pg.evaluate("window.DUESOON_DATA.contests.find(c => Date.parse(c.due) < Date.now() - 2*864e5).id")
+    return SAMPLE['id']
+
+
+async def ringing(pg):
+    """Listed contests that can still take a reminder (not closing today)."""
+    return await pg.evaluate("[...document.querySelectorAll('.row [data-act=save]')].map(b => b.dataset.id).filter(id => window.__duesoon.D.canRemind(window.DUESOON_DATA.contests.find(c => c.id === id), Date.now()))")
 
 
 async def overflow(pg):
@@ -161,9 +237,8 @@ async def screens(browser, eng, w, h, theme):
     await pg.click('text=Clear filters')
     check(await pg.locator('.row').count() > 5, f'{tag}: clear filters brings list back')
     # quota A6
-    btns = pg.locator('.row [data-act=save]')
-    for i in range(4):
-        await btns.nth(i + 1).click()
+    for i in (await ringing(pg))[:4]:
+        await pg.click(f'.row [data-act=save][data-id="{i}"]')
     await pg.wait_for_timeout(700)
     await pg.click('[data-nav="1"]'); await pg.wait_for_selector('.togb')
     togs = pg.locator('.togb')
@@ -233,6 +308,7 @@ async def main():
                     print(eng, w, theme)
                     try:
                         await screens(browser, eng, w, h, theme)
+                        await designer_fixes(browser, eng, w, h, theme)
                     except Exception as e:
                         check(False, f'{eng} {w} {theme}: crashed {str(e)[:900]}')
             await browser.close()

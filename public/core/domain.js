@@ -175,16 +175,28 @@ export function listingFromDraft(d, id) {
 }
 
 // Reminders
-export function remindersOn(state) {
-  return Object.keys(state.reminders || {}).filter((id) => state.reminders[id]).length;
+// The earliest reminder is one day before, so a contest closing today (or closed) has nothing left to ring.
+export const canRemind = (c, now, tz) => daysLeft(c, now, tz) > 0;
+// Reminders that can still ring. Ones whose day has come give their free slot back.
+export function remindersOn(state, now, tz) {
+  return Object.keys(state.reminders || {}).filter((id) => {
+    const c = state.saved?.[id];
+    return state.reminders[id] && (!c || canRemind(c, now, tz));
+  }).length;
 }
-export function canTurnOnReminder(state) {
-  return state.unlimited || remindersOn(state) < FREE_REMINDERS;
+export function canTurnOnReminder(state, now, tz) {
+  return state.unlimited || remindersOn(state, now, tz) < FREE_REMINDERS;
 }
 export const defaultReminderDays = (n) => (n > 3 ? 3 : 1);
 export function reminderText(days) {
   if (!days) return 'Reminder off';
   return days === 1 ? 'Reminder 1 day before' : `Reminder ${days} days before`;
+}
+export const TOO_LATE_TEXT = 'Closes today, too late for a reminder';
+// Line under an open saved contest.
+export function savedText(c, days, now, tz) {
+  if (canRemind(c, now, tz)) return reminderText(days);
+  return days ? 'Closes today' : TOO_LATE_TEXT;
 }
 // Reminders due now: saved, on, open, within window.
 export function dueReminders(state, contests, now, tz) {

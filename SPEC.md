@@ -37,6 +37,9 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A4 Given signed out, when tapping save/reminder/review/post, then the sign-in sheet opens; after sign-in the tapped save turns on.
 - A5 Given outside Pi Browser (and not sandbox iframe), when tapping Sign in, then "Sign in works in Pi Browser" sheet with Copy link.
 - A6 Given 3 reminders on and not unlimited, when turning on a 4th, then the "All for 1 Pi" payment is offered and nothing turns on.
+- A13 Given 0 days left, a reminder cannot be turned on (the bell says "Closes today, too late for a reminder", Saved hides the switch), and a reminder whose day has come no longer counts toward the 3 free ones. The server counts in the viewer's timezone (`tz` in PUT me).
+- A14 About · Privacy is reachable from the sign-in sheet and the outside sheet; tapping it closes the sheet.
+- A15 Made-up reviews appear only on the made-up contest Sample Hack Day (tests, previews), never on a real contest.
 - A7 Given an open contest, the Write a review button is hidden. Given closed, signed in, it shows; Post review is disabled until stars are chosen.
 - A8 Given one review by a user for a contest, posting again replaces it (one per account).
 - A9 Given the post form with an empty field, the pay button is disabled and that field shows one hint line.
