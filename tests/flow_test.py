@@ -239,6 +239,31 @@ async def run(b, eng):
             ck(await p.evaluate(MINE) is None, f'{p.tag} ⑤ nothing posted while unknown')
             await p.evaluate("window.__failReviewsSigned = 0"); await p.click('#postrv'); await p.wait_for_selector('.rv', timeout=6000)
             ck((await p.evaluate(MINE) or {}).get('stars') == 3, f'{p.tag} ⑤ posts after reading again'); ck(not p.errs, f'ten ⑤ errs {p.errs}'); await c.close()
+            # ⑥ sheet closed while signing in: the sign-in still finishes, and the next press must check first
+            for how in ('Not now', 'outside', 'Escape', 'back'):
+                for fail in (1, 0):
+                    c, p = await mk(b, '&slow=800', w=w, theme=theme, hash=f'#/review/{CID}'); await p.evaluate(OLD); await p.reload(); await p.wait_for_selector('[data-star]')
+                    await write(p, 5); await p.evaluate(f"window.__failReviewsSigned = {fail}"); await p.click('#postrv'); await p.click('[data-act=do-signin]'); await p.wait_for_timeout(150)
+                    if how == 'Not now': await p.click('[data-act=close-sheet]')
+                    elif how == 'outside': await p.mouse.click(w / 2, 60)
+                    elif how == 'Escape': await p.keyboard.press('Escape')
+                    else: await p.go_back()
+                    await p.wait_for_timeout(3200); await p.click('#postrv')
+                    want = "Couldn't check your earlier review. Try again." if fail else 'Not posted yet'; tag = f'{p.tag} ⑥ {how} read {"fails" if fail else "works"}'
+                    try: await p.wait_for_selector(f'#toast.show >> text={want}', timeout=5000); ck(True, tag)
+                    except Exception: ck(False, f'{tag}: toast {await T(p, "#toast")!r}')
+                    ck((await p.evaluate(MINE))['text'] == 'old one', f'{tag}: earlier review kept')
+                    if not fail and await p.locator('#rvbar').count(): ck(await T(p, '#rvbar') == REPLACE, f'{tag}: line under button')
+                    if how == 'Not now': await shot(p, f'ten-closed-{fail}')
+                    ck(not p.errs, f'{tag} errs {p.errs}'); await c.close()
+            # ⑦ wrote one on another device after this form opened: the server refuses, the person is warned, then can replace
+            c, p = await mk(b, w=w, theme=theme); await sign(p); await p.evaluate(f"location.hash = '#/review/{CID}'"); await p.wait_for_selector('[data-star]'); await write(p, 4)
+            await p.evaluate(f"__duesoon.api.postReview({{contestId: '{CID}', stars: 2, paid: 'no', replied: 'no', text: 'old one'}})"); await p.click('#postrv')
+            try: await p.wait_for_selector('#toast.show >> text=Not posted yet', timeout=5000); ck(True, '')
+            except Exception: ck(False, f'{p.tag} ⑦ warned')
+            ck((await p.evaluate(MINE))['text'] == 'old one', f'{p.tag} ⑦ earlier review kept')
+            if await p.locator('#postrv').count(): await p.click('#postrv'); await p.wait_for_selector('.rv')
+            ck((await p.evaluate(MINE))['stars'] == 4, f'{p.tag} ⑦ second press replaces'); await c.close()
         # paid for a listing, server lost, reload: the payment is still told on Post and Explore
         KEEP = "() => { const t = setInterval(() => { const k = Object.keys(window.__demoPayments || {})[0], q = k && __demoPayments[k]; if (q && q.transaction) { localStorage.__keep = JSON.stringify({[k]: q}); __demoPayments[k] = undefined; clearInterval(t); } }, 5); }"
         for start in ('#/post', '#/'):

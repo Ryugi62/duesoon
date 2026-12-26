@@ -54,6 +54,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A20 My earlier review is filled in however I reach the form. Until it is known, there is no form and no posting.
 - A21 Back closes an open sheet first. After posting a review or viewing a new listing, Back skips the form and the receipt.
 - A22 A listing paid on an earlier visit and not yet saved: after reload Post shows We got your payment (no pay button) from the first paint, while sign-in is still finishing and also when it fails, and Explore says so in a toast; another person signed in on the same device never sees it; once saved, Post shows Your contest is live. If my earlier review can't be read after signing in, nothing is posted (Couldn't check your earlier review. Try again.); if it exists, the line under Post review says posting replaces it and the first press only warns.
+- A23 An earlier review is never replaced without the writer knowing: the form asks each time whose review it knows about (closing the sign-in sheet while signing in changes nothing), the server refuses with `already_reviewed` unless the request says `replace`, and a stored file that can't be read is an error, never an empty answer. The same rule keeps saved contests and a paid unlock from being wiped.
 
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).

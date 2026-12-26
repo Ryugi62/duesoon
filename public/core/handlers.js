@@ -62,7 +62,8 @@ export async function getReviews(deps, cid, token) {
   let uid = null;
   if (token) uid = (await deps.pi.me(token).catch(() => null))?.uid || null;
   const all = (await deps.store.list(`reviews/${cid}/`)).filter(Boolean).sort((a, b) => b.at - a.at);
-  return { reviews: all.map(({ uid: u, username, ...r }) => ({ ...r, mine: !!uid && u === uid })) };
+  // mineKnown: false = signed in, but we could not tell who this is. That is not the same as "no review of yours".
+  return { mineKnown: !token || !!uid, reviews: all.map(({ uid: u, username, ...r }) => ({ ...r, mine: !!uid && u === uid })) };
 }
 
 // Every contest's review numbers in one answer, plus host listings that already closed (the open list leaves them out).
@@ -88,8 +89,11 @@ export async function postReview(deps, token, body) {
   const r = { stars: body.stars, paid: body.paid, replied: body.replied, text: (body.text || '').trim() };
   const v = D.validateReview(r);
   if (!v.ok) throw new HttpError(400, 'invalid', JSON.stringify(v.errors));
-  const review = { ...r, uid: u.uid, at: deps.now() };
-  await deps.store.put(`reviews/${c.id}/${u.uid}.json`, review); // one file per account = one review each
+  const key = `reviews/${c.id}/${u.uid}.json`; // one file per account = one review each
+  const prev = await deps.store.get(key);
+  // Replace an earlier review only when the writer was told about it. The same review again is a retry after a lost answer.
+  if (prev && body.replace !== true && Object.keys(r).some((k) => r[k] !== prev[k])) throw new HttpError(409, 'already_reviewed');
+  await deps.store.put(key, { ...r, uid: u.uid, at: deps.now() });
   return { ok: true };
 }
 

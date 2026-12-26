@@ -237,7 +237,7 @@ function reviewPage(id) {
   if (S.review?.id !== id) {
     const r = S.reviews[id];
     if (S.signing || !r || r.loading) return top + `<p class="note" style="margin-top:16px" role="status">Loading your review…</p></div>`;
-    if (r.error) return top + `<div style="margin-top:16px"><span class="note">Couldn't load your review.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(id)}">Retry</button></div></div>`;
+    if (r.error || !r.mineKnown) return top + `<div style="margin-top:16px"><span class="note">Couldn't load your review.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(id)}">Retry</button></div></div>`;
     S.review = initReview(id);
   }
   const f = S.review;
@@ -251,7 +251,8 @@ function reviewPage(id) {
 }
 function initReview(id) {
   const mine = S.reviews[id]?.list?.find((x) => x.mine);
-  return { id, stars: mine?.stars || 0, paid: mine?.paid || '', replied: mine?.replied || '', text: mine?.text || '' };
+  // knownFor: whose earlier review this form already knows about. had: there is one, so posting replaces it.
+  return { id, knownFor: S.user?.uid, had: !!mine, stars: mine?.stars || 0, paid: mine?.paid || '', replied: mine?.replied || '', text: mine?.text || '' };
 }
 
 function postPage() {
@@ -703,7 +704,7 @@ async function finishIncomplete() {
 // ---------- reviews ----------
 function loadReviews(id) {
   const who = S.user?.uid;
-  const ready = api.reviews(id).then((r) => ({ list: r.reviews }), () => ({ error: true, list: [] })).then((next) => {
+  const ready = api.reviews(id).then((r) => ({ list: r.reviews, mineKnown: r.mineKnown }), () => ({ error: true, list: [] })).then((next) => {
     if (who !== S.user?.uid) return; // signed in meanwhile: a newer load knows which one is mine
     S.reviews[id] = next;
     if (parseRoute().id === id) rerenderKeepFocus();
@@ -712,14 +713,13 @@ function loadReviews(id) {
 }
 async function postReview() {
   const f = S.review;
-  if (!f || f.sending) return;
+  if (!f || f.sending || f.checking) return;
   if (!D.validateReview(f).ok) { f.tried = true; syncReview(); goToFirstHint(); return; }
-  if (!S.user) return requireSignIn('review', () => checkMineThenPost(f));
-  if (f.recheck) return checkMineThenPost(f);
-  if (!S.reviews[f.id]?.list || S.reviews[f.id].loading) return;
+  if (!S.user) return requireSignIn('review', postReview);
+  if (f.knownFor !== S.user.uid) return checkMineThenPost(f); // however they got signed in
   f.sending = true; syncReview();
   try {
-    await api.postReview({ contestId: f.id, stars: f.stars, paid: f.paid, replied: f.replied, text: f.text });
+    await api.postReview({ contestId: f.id, stars: f.stars, paid: f.paid, replied: f.replied, text: f.text, replace: f.had });
     delete S.reviews[f.id];
     if (S.past.summaries) S.past.summaries[f.id] = { ...S.past.summaries[f.id], mine: f.stars };
     S.past.at = 0;
@@ -729,6 +729,7 @@ async function postReview() {
     if (at > 0 && trail[at - 1] === to) { afterMove = () => toast('Review posted'); history.back(); } else swap(to, () => toast('Review posted'));
   } catch (e) {
     f.sending = false;
+    if (e.code === 'already_reviewed') return warnReplace(f); // written elsewhere since this form opened
     if (e.code === 'not_verified') f.blocked = true;
     if (S.review === f) { if (f.blocked) render(); else syncReview(); }
     if (!f.blocked) toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
@@ -736,17 +737,23 @@ async function postReview() {
 }
 
 // Wrote it signed out, then signed in: find out first whether this replaces an earlier review.
-function checkMineThenPost(f) {
-  const r = S.reviews[f.id];
-  if (!r || r.error || f.recheck) loadReviews(f.id);
-  f.recheck = false;
-  S.reviews[f.id].ready.then(() => {
-    if (S.review !== f) return;
-    const got = S.reviews[f.id];
-    if (!got || got.error) { f.recheck = true; toast("Couldn't check your earlier review. Try again."); return; } // unknown is never "none"
-    if (got.list.some((x) => x.mine) && !f.replace) { f.replace = true; syncReview(); toast('Not posted yet'); return; }
-    postReview();
-  });
+async function checkMineThenPost(f) {
+  const who = S.user.uid, r = S.reviews[f.id];
+  if (!r || r.error || r.mineKnown === false) loadReviews(f.id);
+  f.checking = true;
+  await S.reviews[f.id].ready;
+  f.checking = false;
+  if (S.review !== f || S.user?.uid !== who) return;
+  const got = S.reviews[f.id];
+  if (!got || got.error || !got.mineKnown) { toast("Couldn't check your earlier review. Try again."); return; } // unknown is never "none"
+  f.knownFor = who; f.had = false; f.replace = false;
+  if (got.list.some((x) => x.mine)) return warnReplace(f);
+  postReview();
+}
+function warnReplace(f) {
+  f.had = f.replace = true;
+  if (S.review === f) syncReview();
+  toast('Not posted yet');
 }
 
 // ---------- events ----------
@@ -900,4 +907,4 @@ render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});
 loadListings();
 if (S.signing) signIn();
-window.__duesoon = { S, D };
+window.__duesoon = { S, D, ...(DEMO ? { api } : {}) };

@@ -56,7 +56,7 @@ test('A7/A8 reviews: closed only, one per account, uid hidden', async () => {
   assert.equal((await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 0 }))[0], 400);
   assert.equal((await call(d, 'POST', 'reviews', '', rv))[0], 401);
   await call(d, 'POST', 'reviews', 'alice', rv);
-  await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 2 });
+  await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 2, replace: true });
   await call(d, 'POST', 'reviews', 'bob', { ...rv, stars: 5 });
   const [, r] = await call(d, 'GET', 'reviews', 'alice', {}, { c: 'old' });
   assert.equal(r.reviews.length, 2);
@@ -136,4 +136,54 @@ test('blob store counts past 300 files and rereads only what changed', async () 
   reads = 0;
   assert.equal((await s.entries('reviews/')).find(([k]) => k === 'reviews/c/7.json')[1].stars, 1);
   assert.equal(reads, 1);
+});
+
+// A file store like Vercel Blob: get gives null when the file is missing and throws when it can't be read.
+function fakeBlob() {
+  const files = new Map(); let t = 0;
+  const blob = {
+    down: null,
+    async get(k) { if (blob.down?.test(k)) throw new Error('down'); return files.has(k) ? { stream: new Response(files.get(k).v).body } : null; },
+    async put(k, v) { files.set(k, { v, at: ++t }); },
+    async list({ prefix }) { return { blobs: [...files].filter(([k]) => k.startsWith(prefix)).map(([pathname, f]) => ({ pathname, uploadedAt: new Date(f.at), size: f.v.length })), hasMore: false }; },
+    value: (k) => JSON.parse(files.get(k).v),
+  };
+  return blob;
+}
+
+test('A23 a file that cannot be read is an error, never "nothing there"', async () => {
+  const blob = fakeBlob(), d = { ...mk(), store: await blobStore(blob) };
+  const rv = { contestId: 'old', stars: 2, paid: 'no', replied: 'no', text: 'old one' };
+  assert.equal((await call(d, 'POST', 'reviews', 'alice', rv))[0], 200, 'a missing file is still just missing');
+  const state = { saved: { a: { id: 'a', name: 'a', due: '2027-01-20', url: 'https://x.org' } }, reminders: {} };
+  await call(d, 'PUT', 'me', 'alice', { state });
+  await d.store.put('state/u-a.json', { ...blob.value('state/u-a.json'), unlimited: true });
+  d.store = await blobStore(blob); // a server that just woke up remembers nothing
+  blob.down = /./;
+  assert.equal((await call(d, 'GET', 'reviews', 'alice', {}, { c: 'old' }))[0], 500);
+  assert.equal((await call(d, 'GET', 'past', 'alice'))[0], 500);
+  assert.equal((await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 5, text: '' }))[0], 500);
+  assert.equal((await call(d, 'GET', 'me', 'alice'))[0], 500);
+  assert.equal((await call(d, 'PUT', 'me', 'alice', { state: { saved: {}, reminders: {} } }))[0], 500);
+  assert.equal(blob.value('reviews/old/u-a.json').text, 'old one');
+  assert.equal(blob.value('state/u-a.json').unlimited, true, 'a paid unlock is not lost');
+});
+
+test('A23 server: an earlier review is replaced only when the writer knows about it', async () => {
+  const d = mk();
+  const rv = { contestId: 'old', stars: 2, paid: 'no', replied: 'no', text: 'old one' };
+  await call(d, 'POST', 'reviews', 'alice', rv);
+  assert.deepEqual(await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 5, text: '' }), [409, { error: 'already_reviewed' }]);
+  assert.equal((await d.store.get('reviews/old/u-a.json')).text, 'old one');
+  assert.equal((await call(d, 'POST', 'reviews', 'alice', rv))[0], 200, 'sending the same one again is fine (lost answer)');
+  assert.equal((await call(d, 'POST', 'reviews', 'alice', { ...rv, stars: 5, replace: true }))[0], 200);
+});
+
+test('A23 reviews say when they could not tell which one is mine', async () => {
+  const d = mk();
+  await call(d, 'POST', 'reviews', 'alice', { contestId: 'old', stars: 2, paid: 'no', replied: 'no', text: '' });
+  assert.equal((await call(d, 'GET', 'reviews', 'alice', {}, { c: 'old' }))[1].mineKnown, true);
+  d.pi.me = async () => { throw new Error('pi down'); };
+  const [s, r] = await call(d, 'GET', 'reviews', 'alice', {}, { c: 'old' });
+  assert.equal(s, 200); assert.equal(r.reviews.length, 1); assert.equal(r.mineKnown, false);
 });
