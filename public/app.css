@@ -127,3 +127,5 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .swipe-del{position:absolute;inset:0;background:var(--sf2);display:flex;justify-content:flex-end;align-items:center;padding-right:20px;font-weight:600;color:var(--sub)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
+.signing .top [data-act=signin]{visibility:hidden}
+.nw{white-space:nowrap;flex:none}

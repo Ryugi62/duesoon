@@ -132,6 +132,9 @@ export function demoApi(contests) {
     if (params.get('offline') === '1' && path === 'listings') throw Object.assign(new Error('offline'), { status: 0 });
     if (params.get('fail') === 'reviews' && method === 'GET' && ['past', 'reviews'].includes(path)) throw Object.assign(new Error('server_error'), { status: 500 });
     if (params.get('fail') === 'save' && method === 'PUT') throw Object.assign(new Error('server_error'), { status: 500 });
+    // Tests flip these mid-flow: window.__failMe fails sign-in, window.__failReviewsSigned fails reading reviews once signed in.
+    if (window.__failMe && path === 'me' && method === 'GET') throw Object.assign(new Error('server_error'), { status: 500 });
+    if (window.__failReviewsSigned && token && method === 'GET' && path === 'reviews') throw Object.assign(new Error('server_error'), { status: 500 });
     const [status, json] = await route(deps, { method, path, token, body, query });
     if (status >= 400) throw Object.assign(new Error(json.error), { status, code: json.error });
     return { status, ...json };

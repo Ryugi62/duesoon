@@ -177,6 +177,89 @@ async def run(b, eng):
         for k in ['Tab'] * 5 + ['Shift+Tab'] * 5: await p.keyboard.press(k); inside.append(await p.evaluate("!!document.activeElement.closest('.sheet')"))
         ck(all(inside), f'Tab stays in the sheet {inside}'); await p.keyboard.press('Escape'); await p.wait_for_timeout(300); ck((await p.evaluate("document.activeElement.getAttribute('aria-label')") or '').startswith('Save'), 'Esc returns focus'); ck(not p.errs, f'small errs {p.errs}'); await c.close()
 
+    async def t_ten():
+        """Design notes section 10 and the paid-then-reload listing."""
+        OLD = f"""() => {{ const k = 'duesoon-demo-store', db = JSON.parse(localStorage[k] || '{{}}'); db['reviews/{CID}/demo-kim_tae.json'] = {{uid: 'demo-kim_tae', stars: 2, paid: 'no', replied: 'no', text: 'old one', at: Date.now() - 864e5}}; localStorage[k] = JSON.stringify(db); }}"""
+        MINE = f"(JSON.parse(localStorage['duesoon-demo-store'] || '{{}}')['reviews/{CID}/demo-kim_tae.json'] || null)"
+        REPLACE = 'You reviewed this before. Posting replaces it.'
+        async def write(p, star):
+            await p.click(f'[data-star="{star}"]'); await p.click('[data-seg=paid][data-v=na]'); await p.click('[data-seg=replied][data-v=na]')
+        for w, theme in ((390, 'dark'), (320, 'light')):
+            # ① unlock paid, server late: toast stays 5 s, banner says Unlocking…, a 4th reminder says the payment is in
+            c, p = await mk(b, w=w, theme=theme); await sign(p)
+            ids = await p.evaluate("DUESOON_DATA.contests.filter(c => __duesoon.D.canRemind(c, Date.now())).slice(0, 4).map(c => c.id)")
+            for i in ids[:3]:
+                await p.evaluate(f"location.hash = '#/c/{i}'"); await p.wait_for_selector('.bar [data-act=remind]'); await p.click('.bar [data-act=remind]'); await p.wait_for_timeout(450)
+            await p.evaluate("location.hash = '#/saved'"); await p.wait_for_selector('[data-act=unlock]')
+            await p.evaluate(LOSE); await p.click('[data-act=unlock]'); await p.wait_for_selector('#toast.show >> text=We got your payment', timeout=6000)
+            await p.wait_for_timeout(4200); ck(await p.locator('#toast.show >> text=We got your payment').count() == 1, f'{p.tag} ① unlock toast still there after 4 s')
+            await p.wait_for_timeout(1400); ck(await p.locator('#toast.show').count() == 0, f'{p.tag} ① unlock toast gone after 5 s')
+            ban = await T(p, '.ban'); ck('Unlocking…' in ban and 'Payment received' not in ban, f'{p.tag} ① banner {ban!r}')
+            ck(await p.evaluate("document.querySelector('.ban .note').getClientRects().length === 1 && document.querySelector('.ban .note').getBoundingClientRect().height < 26"), f'{p.tag} ① Unlocking… on one line')
+            await shot(p, 'ten-unlocking')
+            await p.evaluate(f"location.hash = '#/c/{ids[3]}'"); await p.wait_for_selector('.bar [data-act=remind]'); await p.click('.bar [data-act=remind]'); await p.wait_for_timeout(300)
+            t = await T(p, '#toast'); ck(t.strip() == 'Your payment is in. Reminders are still unlocking.' and await p.locator('#toast-act').count() == 0, f'{p.tag} ① 4th reminder: {t!r}')
+            await shot(p, 'ten-fourth'); ck(not p.errs, f'ten ① errs {p.errs}'); await c.close()
+            # ③ finishing the sign-in: no Sign in at top right, same height; back if it fails
+            c, p = await mk(b, '&slow=1500', w=w, theme=theme)
+            await p.evaluate("localStorage['duesoon-signed'] = '1'"); await p.reload(); await p.wait_for_selector('.top')
+            for hsh in ('#/', '#/saved'):
+                await p.evaluate(f"location.hash = '{hsh}'"); await p.wait_for_timeout(150)
+                vis = await p.evaluate("(() => { const e = document.querySelector('.top [data-act=signin]'); return e ? getComputedStyle(e).visibility : 'none' })()")
+                ck(vis == 'hidden', f'{p.tag} ③ Sign in hidden while signing on {hsh} ({vis})')
+                ck(await p.evaluate("document.querySelector('.top [data-act=signin]').getBoundingClientRect().height") > 30, f'{p.tag} ③ top bar keeps its place')
+                if hsh == '#/saved': await shot(p, 'ten-signing')
+            await p.wait_for_selector('.av', timeout=9000); await c.close()
+            c, p = await mk(b, '&slow=600', w=w, theme=theme)
+            await p.add_init_script("window.__failMe = 1"); await p.evaluate("localStorage['duesoon-signed'] = '1'"); await p.reload(); await p.wait_for_selector('.top'); await p.wait_for_timeout(2200)
+            vis = await p.evaluate("getComputedStyle(document.querySelector('.top [data-act=signin]')).visibility")
+            ck(vis == 'visible', f'{p.tag} ③ Sign in back after sign-in fails ({vis})'); await c.close()
+            # ④ signed out, write, sign in, earlier review exists: line under Post review stays, toast Not posted yet
+            c, p = await mk(b, w=w, theme=theme, hash=f'#/review/{CID}'); await p.evaluate(OLD); await p.reload(); await p.wait_for_selector('[data-star]')
+            await write(p, 5); await p.click('#postrv'); await p.click('[data-act=do-signin]')
+            await p.wait_for_selector('#toast.show >> text=Not posted yet', timeout=6000)
+            ck(await T(p, '#rvbar') == REPLACE, f'{p.tag} ④ line under button: {await T(p, "#rvbar")!r}')
+            ck(await p.evaluate("document.getElementById('rvbar').getBoundingClientRect().height") < 26, f'{p.tag} ④ line fits one line')
+            await shot(p, 'ten-replace'); await p.wait_for_timeout(3600)
+            ck(await T(p, '#rvbar') == REPLACE, f'{p.tag} ④ line still there after the toast')
+            ck((await p.evaluate(MINE))['text'] == 'old one', f'{p.tag} ④ not posted before the second press')
+            await p.click('[data-star="1"]'); ck(await T(p, '#rvbar') == REPLACE, f'{p.tag} ④ still there after changing stars')
+            await p.click('#postrv'); await p.wait_for_selector('.rv'); await p.wait_for_timeout(300)
+            ck((await p.evaluate(MINE))['stars'] == 1, f'{p.tag} ④ second press posts'); ck(not p.errs, f'ten ④ errs {p.errs}'); await c.close()
+            # ⑤ reading my review fails after sign-in: nothing posted, earlier review kept, pressing again reads again
+            c, p = await mk(b, w=w, theme=theme, hash=f'#/review/{CID}'); await p.evaluate(OLD); await p.reload(); await p.wait_for_selector('[data-star]')
+            await write(p, 5); await p.evaluate("window.__failReviewsSigned = 1"); await p.click('#postrv'); await p.click('[data-act=do-signin]'); await p.wait_for_timeout(2500)
+            ck((await p.evaluate(MINE))['text'] == 'old one', f'{p.tag} ⑤ earlier review kept when it could not be read')
+            t = await p.evaluate("document.getElementById('toast')?.innerText || ''"); ck("Couldn't check your earlier review. Try again." in t, f'{p.tag} ⑤ toast {t!r}')
+            await shot(p, 'ten-check-failed')
+            await p.evaluate("window.__failReviewsSigned = 0"); await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Not posted yet', timeout=6000)
+            ck((await p.evaluate(MINE))['text'] == 'old one' and await T(p, '#rvbar') == REPLACE, f'{p.tag} ⑤ pressing again reads again and warns first'); await c.close()
+            c, p = await mk(b, w=w, theme=theme, hash=f'#/review/{CID}'); await p.wait_for_selector('[data-star]')
+            await write(p, 3); await p.evaluate("window.__failReviewsSigned = 1"); await p.click('#postrv'); await p.click('[data-act=do-signin]'); await p.wait_for_timeout(2500)
+            ck(await p.evaluate(MINE) is None, f'{p.tag} ⑤ nothing posted while unknown')
+            await p.evaluate("window.__failReviewsSigned = 0"); await p.click('#postrv'); await p.wait_for_selector('.rv', timeout=6000)
+            ck((await p.evaluate(MINE) or {}).get('stars') == 3, f'{p.tag} ⑤ posts after reading again'); ck(not p.errs, f'ten ⑤ errs {p.errs}'); await c.close()
+        # paid for a listing, server lost, reload: the payment is still told on Post and Explore
+        KEEP = "() => { const t = setInterval(() => { const k = Object.keys(window.__demoPayments || {})[0], q = k && __demoPayments[k]; if (q && q.transaction) { localStorage.__keep = JSON.stringify({[k]: q}); __demoPayments[k] = undefined; clearInterval(t); } }, 5); }"
+        for start in ('#/post', '#/'):
+            for back in (False, True):
+                c, p = await mk(b); await c.add_init_script("if (localStorage.__keep && localStorage.__up) window.__demoPayments = JSON.parse(localStorage.__keep)")
+                await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
+                if back: await p.evaluate("localStorage.__up = 1")
+                await p.evaluate(f"history.replaceState(null, '', '{start}')"); await p.reload(); await p.wait_for_selector('.av'); seen = []
+                for _ in range(40):
+                    s = await p.evaluate("(document.querySelector('.ctr h2')?.innerText || '') + '|' + (document.querySelector('#toast.show')?.innerText || '') + '|' + !!document.querySelector('[data-act=pay]')")
+                    if not seen or seen[-1] != s: seen.append(s)
+                    await p.wait_for_timeout(150)
+                txt = ' '.join(seen); tag = f'reload {start} server {"back" if back else "down"}'
+                if start == '#/post':
+                    ck('|true' not in txt, f'{tag}: no pay button {seen}')
+                    ck(('Your contest is live' if back else 'We got your payment') in txt, f'{tag}: {seen}')
+                else:
+                    ck(('Your listing is live' if back else 'We got your payment') in txt, f'{tag}: {seen}')
+                if not back and start == '#/post': await shot(p, 'ten-reload-paid-post')
+                ck(not p.errs, f'{tag} errs {p.errs}'); await c.close()
+
     for n, f in list(locals().items()):
         if n.startswith('t_') and (not ONLY or n[2:] in ONLY.split(',')):
             try: await f()

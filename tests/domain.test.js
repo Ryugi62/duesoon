@@ -135,6 +135,8 @@ test('A19 review bar says what is missing', () => {
   assert.equal(D.reviewBarText({}), 'Still needed: stars, prizes, replies');
   assert.equal(D.reviewBarText({ stars: 3, paid: 'yes' }), 'Still needed: replies');
   assert.match(D.reviewBarText({ stars: 3, paid: 'yes', replied: 'na' }), /^One review per/);
+  assert.equal(D.reviewBarText({ stars: 3, paid: 'yes', replied: 'na' }, true), 'You reviewed this before. Posting replaces it.');
+  assert.equal(D.reviewBarText({ stars: 3 }, true), 'Still needed: prizes, replies');
 });
 
 test('same-day contests keep their order after Undo', () => {

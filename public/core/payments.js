@@ -32,7 +32,8 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
     }
   }
 
-  const pending = (type, uid) => box.read().some((x) => x.type === type && x.uid === uid);
+  const waiting = (type, uid) => box.read().find((x) => x.type === type && x.uid === uid && now() - x.at <= MAX_AGE) || null;
+  const pending = (type, uid) => !!waiting(type, uid);
 
   // Returns false when nothing was started.
   function start({ type, uid, data }, on) {
@@ -68,5 +69,5 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
     for (const p of fresh) if (p.uid === uid) settle(p, on);
   }
 
-  return { start, resume, pending, busy: () => !!open };
+  return { start, resume, pending, waiting, busy: () => !!open };
 }

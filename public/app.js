@@ -211,7 +211,7 @@ function saved() {
   const on = D.remindersOn(S.state, now(), tz());
   h += S.state.unlimited
     ? `<div class="ban" style="margin-top:12px"><span>Reminders on for ${on} saved</span><span class="note">Unlimited</span></div>`
-    : `<div class="ban" style="margin-top:12px"><span>Reminders on for ${Math.min(on, D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free</span>${unlocking() ? '<span class="note">Payment received</span>' : `<button class="lnk" data-act="unlock">All for ${D.PRICE_REMINDERS} Pi</button>`}</div>`;
+    : `<div class="ban" style="margin-top:12px"><span>Reminders on for ${Math.min(on, D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free</span>${unlocking() ? '<span class="note nw">Unlocking…</span>' : `<button class="lnk" data-act="unlock">All for ${D.PRICE_REMINDERS} Pi</button>`}</div>`;
   h += open.map((c) => {
     const n = D.daysLeft(c, now(), tz());
     const days = S.state.reminders[c.id] || 0;
@@ -304,7 +304,7 @@ function syncReview() {
   for (const b of $app.querySelectorAll('[data-seg]')) mark(b, f[b.dataset.seg] === b.dataset.v);
   syncHints(v.errors, () => f.tried);
   setBtn(btn, f.sending ? 'Posting…' : 'Post review', !v.ok || !!f.sending);
-  const bar = document.getElementById('rvbar'), text = D.reviewBarText(f);
+  const bar = document.getElementById('rvbar'), text = D.reviewBarText(f, f.replace);
   if (bar.textContent !== text) bar.textContent = text;
 }
 // Take the person to the first field that still needs something.
@@ -446,7 +446,7 @@ function syncMarks(id) {
 
 // ---------- toast ----------
 let toastT;
-function toast(text, action) {
+function toast(text, action, ms) {
   let el = document.getElementById('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
   el.innerHTML = `<span>${esc(text)}</span>${action ? `<button class="lnk" id="toast-act">${esc(action.label)}</button>` : ''}`;
@@ -456,7 +456,7 @@ function toast(text, action) {
   el.style.bottom = `${(tops.length ? innerHeight - Math.min(...tops) : 0) + 12}px`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastT);
-  toastT = setTimeout(hideToast, action ? 5000 : 3000);
+  toastT = setTimeout(hideToast, ms || (action ? 5000 : 3000));
 }
 function hideToast() { document.getElementById('toast')?.classList.remove('show'); }
 
@@ -522,6 +522,8 @@ function outsideSheet() {
 }
 
 // ---------- sign in ----------
+// While last time's sign-in finishes, the top Sign in hides but keeps its place (CSS .signing).
+function markSigning() { document.documentElement.classList.toggle('signing', S.signing); }
 async function signIn() {
   if (!pi.canSignIn()) { pendingAfter = null; return outsideSheet(); }
   const btn = sheetEl?.querySelector('[data-act=do-signin]');
@@ -533,10 +535,13 @@ async function signIn() {
     S.user = r.user;
     S.state = { saved: r.state.saved || {}, reminders: r.state.reminders || {}, unlimited: !!r.state.unlimited };
     localStorage.setItem(LS.signed, '1');
-    S.signing = false;
+    S.signing = false; markSigning();
     // Reviews marked "you" and my stars depend on who is signed in.
     S.reviews = {}; S.past.at = 0; S.past.loading = false;
     if (S.review && !S.review.dirty) S.review = null;
+    // A listing paid on an earlier visit and not yet saved by the server: Post shows that, not an empty form.
+    const left = flow.waiting('listing', S.user.uid);
+    if (left && !S.pay) S.pay = { view: 'queued', id: left.id, txid: left.txid };
     rerenderKeepFocus(); // forms draw from state, so nothing typed is lost
     const after = pendingAfter; pendingAfter = null;
     after?.(); // may move to another screen, which takes the sheet with it
@@ -544,7 +549,7 @@ async function signIn() {
     remindNow();
     flow.resume(S.user.uid, onPaid);
   } catch (e) {
-    if (S.signing) { S.signing = false; if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
+    if (S.signing) { S.signing = false; markSigning(); if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
     if (btn) { btn.textContent = 'Sign in with Pi'; btn.removeAttribute('aria-disabled'); }
     if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
     toast(e.code === 'pi_not_configured' ? 'Sign-in is not set up yet. Try again soon.' : "Couldn't sign in. Try again.");
@@ -581,7 +586,7 @@ function commit(ops, failText = "Couldn't save. Try again.") {
     for (const inv of inverses) S.state = D.applyAny(S.state, inv);
     ops.forEach((op) => syncMarks(op.id));
     if (parseRoute().name === 'saved') render();
-    toast(e.code === 'reminders_need_unlock' ? `${D.FREE_REMINDERS} free reminders used.` : failText);
+    toast(e.code === 'reminders_need_unlock' ? usedUpText() : failText);
     if (S.pending === 0) api.putState(S.state, ++S.seq).catch(() => {});
   });
 }
@@ -597,7 +602,7 @@ function toggleRemind(c) {
   if (!S.state.reminders[c.id] && !D.canRemind(c, now(), tz())) return toast(D.isClosed(c, now()) ? 'This one is closed.' : D.TOO_LATE_TEXT);
   requireSignIn('remind', () => {
     if (S.state.reminders[c.id]) return commit([{ type: 'remind', id: c.id, days: 0 }]);
-    if (!D.canTurnOnReminder(S.state, now(), tz())) return toast(`${D.FREE_REMINDERS} free reminders used.`, !unlocking() && { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
+    if (!D.canTurnOnReminder(S.state, now(), tz())) return toast(usedUpText(), !unlocking() && { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
     const days = D.defaultReminderDays(D.daysLeft(c, now(), tz()));
     const ops = isSaved(c.id) ? [] : [{ type: 'save', id: c.id, snap: D.snapOf(c) }];
     ops.push({ type: 'remind', id: c.id, days });
@@ -615,6 +620,9 @@ const flow = createPayments({
   wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   now,
 });
+const MONEY_MS = 5000; // money news stays longer than the usual 3 s
+const STILL_UNLOCKING = 'Your payment is in. Reminders are still unlocking.';
+const usedUpText = () => (unlocking() ? STILL_UNLOCKING : `${D.FREE_REMINDERS} free reminders used.`);
 const unlocking = () => !!S.user && !S.state.unlimited && flow.pending('reminders', S.user.uid);
 const showPay = (view) => { S.pay = view; if (parseRoute().name === 'post') render(); };
 // From the moment the Pi is sent: also used for payments finished on a later visit.
@@ -625,8 +633,12 @@ const onPaid = {
     showPay({ view: 'confirming', id: p.id });
   },
   queued(p) {
-    if (p.type === 'listing') { if (S.pay?.id === p.id) showPay({ view: 'queued', id: p.id, txid: p.txid }); return; }
-    toast('We got your payment. Reminders will unlock within 10 minutes.');
+    if (p.type === 'listing') {
+      if (!S.pay || S.pay.id === p.id) showPay({ view: 'queued', id: p.id, txid: p.txid });
+      if (parseRoute().name !== 'post') toast('We got your payment. Your listing will appear within 10 minutes.', null, MONEY_MS);
+      return;
+    }
+    toast('We got your payment. Reminders will unlock within 10 minutes.', null, MONEY_MS);
     if (parseRoute().name === 'saved') render();
   },
   done(r, p) {
@@ -640,7 +652,7 @@ const onPaid = {
     S.listings = { at: now(), items: [r.listing, ...S.listings.items.filter((x) => x.id !== r.listing.id)] };
     localStorage.setItem(LS.listings, JSON.stringify(S.listings));
     if (S.pay?.id === p.id) showPay({ view: 'done', id: p.id, listing: r.listing, txid: r.txid });
-    if (parseRoute().name !== 'post') toast('Your listing is live.', { label: 'Open', run: () => go('#/c/' + encodeURIComponent(r.listing.id)) });
+    if (parseRoute().name !== 'post' || S.pay?.id !== p.id) toast('Your listing is live.', { label: 'Open', run: () => go('#/c/' + encodeURIComponent(r.listing.id)) });
   },
 };
 function publish() {
@@ -649,6 +661,7 @@ function publish() {
   if (!v.ok) { S.touched = { title: 1, url: 1, deadline: 1, kind: 1, prize: 1 }; syncPost(); goToFirstHint(); return; }
   requireSignIn('post', () => {
     if (!pi.canSignIn()) return outsideSheet();
+    if (S.pay?.view === 'queued') return render(); // signing in showed a listing already paid for
     flow.start({ type: 'listing', uid: S.user.uid, data: { amount: D.PRICE_LISTING, memo: `Duesoon listing: ${S.draft.title}`.slice(0, 100), metadata: { type: 'listing', draft: draftForCheck() } } }, {
       ...onPaid,
       cancel: () => showPay({ view: 'cancelled' }),
@@ -695,9 +708,8 @@ async function postReview() {
   const f = S.review;
   if (!f || f.sending) return;
   if (!D.validateReview(f).ok) { f.tried = true; syncReview(); goToFirstHint(); return; }
-  if (!S.user) return requireSignIn('review', () => {
-    S.reviews[f.id]?.ready?.then(() => (S.reviews[f.id]?.list?.some((x) => x.mine) ? toast('You reviewed this before. Posting replaces it.') : postReview()));
-  });
+  if (!S.user) return requireSignIn('review', () => checkMineThenPost(f));
+  if (f.recheck) return checkMineThenPost(f);
   if (!S.reviews[f.id]?.list || S.reviews[f.id].loading) return;
   f.sending = true; syncReview();
   try {
@@ -715,6 +727,20 @@ async function postReview() {
     if (S.review === f) { if (f.blocked) render(); else syncReview(); }
     if (!f.blocked) toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
   }
+}
+
+// Wrote it signed out, then signed in: find out first whether this replaces an earlier review.
+function checkMineThenPost(f) {
+  const r = S.reviews[f.id];
+  if (!r || r.error || f.recheck) loadReviews(f.id);
+  f.recheck = false;
+  S.reviews[f.id].ready.then(() => {
+    if (S.review !== f) return;
+    const got = S.reviews[f.id];
+    if (!got || got.error) { f.recheck = true; toast("Couldn't check your earlier review. Try again."); return; } // unknown is never "none"
+    if (got.list.some((x) => x.mine) && !f.replace) { f.replace = true; syncReview(); toast('Not posted yet'); return; }
+    postReview();
+  });
 }
 
 // ---------- events ----------
@@ -862,6 +888,7 @@ async function loadListings(manual) {
   }
 }
 S.signing = localStorage.getItem(LS.signed) === '1' && pi.canSignIn();
+markSigning();
 render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});
 loadListings();

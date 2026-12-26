@@ -169,10 +169,13 @@ export function validateReview(r) {
 }
 // What the review form still waits for, in screen order.
 export const REVIEW_FIELDS = [['stars', 'stars'], ['paid', 'prizes'], ['replied', 'replies']];
-export function reviewBarText(f) {
+// replaces: an earlier review by this person exists and posting would replace it. What is missing still comes first.
+export const REPLACE_TEXT = 'You reviewed this before. Posting replaces it.';
+export function reviewBarText(f, replaces = false) {
   const { errors } = validateReview(f);
   const left = REVIEW_FIELDS.filter(([k]) => errors[k]).map(([, word]) => word);
-  return left.length ? `Still needed: ${left.join(', ')}` : 'One review per verified Pioneer. You can edit it later.';
+  if (left.length) return `Still needed: ${left.join(', ')}`;
+  return replaces ? REPLACE_TEXT : 'One review per verified Pioneer. You can edit it later.';
 }
 // Reviews only after the contest closes.
 export const canReview = (c, now) => isClosed(c, now);
