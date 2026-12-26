@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { route } from '../public/core/router.js';
-import { memoryStore } from '../lib/store.js';
+import { memoryStore, blobStore } from '../lib/store.js';
 
 const NOW = Date.UTC(2026, 11, 26, 0, 0);
 function fakePi() {
@@ -100,4 +100,40 @@ test('architecture: domain imports nothing', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../public/core/domain.js', import.meta.url), 'utf8');
   assert.ok(!/^import /m.test(src));
+});
+
+test('A18 past: numbers per contest, my stars, closed host listings, no uid', async () => {
+  const d = mk();
+  const rv = { contestId: 'old', stars: 4, paid: 'yes', replied: 'na', text: '' };
+  await call(d, 'POST', 'reviews', 'alice', rv);
+  await call(d, 'POST', 'reviews', 'bob', { ...rv, stars: 5, paid: 'na' });
+  await d.store.put('listings/h-x.json', { id: 'h-x', name: 'Gone', due: '2026-12-01T10:00', host: true });
+  await d.store.put('listings/h-y.json', { id: 'h-y', name: 'Here', due: '2027-02-01T10:00', host: true });
+  let [s, r] = await call(d, 'GET', 'past', 'alice');
+  assert.equal(s, 200);
+  assert.deepEqual(r.summaries.old, { count: 2, avg: 4.5, paid: 1, decided: 1, last: NOW, mine: 4 });
+  assert.deepEqual(r.listings.map((l) => l.id), ['h-x']);
+  [, r] = await call(d, 'GET', 'past', '');
+  assert.ok(!('mine' in r.summaries.old) && !JSON.stringify(r).includes('u-a'));
+});
+
+test('A17 a paid listing completes even if its deadline passed meanwhile', async () => {
+  const d = mk();
+  d.pi.payments.p1 = { identifier: 'p1', user_uid: 'u-a', amount: 1, metadata: { type: 'listing', draft: { ...draft, deadline: '2026-12-25T00:00:00.000Z' } }, status: { developer_approved: true }, transaction: { txid: 'tx' } };
+  assert.equal((await call(d, 'POST', 'payments/complete', 'alice', { paymentId: 'p1' }))[0], 200);
+});
+
+test('blob store counts past 300 files and rereads only what changed', async () => {
+  const files = new Map(); let reads = 0;
+  for (let i = 0; i < 1500; i++) files.set(`reviews/c/${i}.json`, { v: { stars: 5 }, at: 1 });
+  const blob = {
+    async list({ prefix, cursor = 0, limit }) { const all = [...files].filter(([k]) => k.startsWith(prefix)); const page = all.slice(cursor, cursor + limit); return { blobs: page.map(([pathname, f]) => ({ pathname, uploadedAt: new Date(f.at), size: 1 })), hasMore: cursor + limit < all.length, cursor: cursor + limit }; },
+    async get(k) { reads++; return { stream: new Response(JSON.stringify(files.get(k).v)).body }; },
+  };
+  const s = await blobStore(blob);
+  assert.equal((await s.list('reviews/')).length, 1500);
+  files.set('reviews/c/7.json', { v: { stars: 1 }, at: 2 });
+  reads = 0;
+  assert.equal((await s.entries('reviews/')).find(([k]) => k === 'reviews/c/7.json')[1].stars, 1);
+  assert.equal(reads, 1);
 });

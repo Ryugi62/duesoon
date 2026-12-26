@@ -1,7 +1,7 @@
 """Make the three 1280x720 store previews from real app screens (demo mode).
 
 Usage: python3 scripts/previews.py BASE_URL [--only 2]
-The reviews in preview 2 are made up, so they sit on a made-up contest (tests/sample.py), never on a real one.
+The reviews in preview 2 are made up, so they sit on the demo's made-up contest, never on a real one.
 Layout follows the designer's 미리보기.html: logo 72, headline 64, one line 24, phone frame with the real app.
 """
 import asyncio, sys, base64
@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tests'))
-from sample import SAMPLE, add_contests
+from sample import SAMPLE_ID
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8817/'
 ONLY = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''
@@ -35,7 +35,6 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, color_scheme='dark')
-        await add_contests(ctx, SAMPLE)
         pg = await ctx.new_page()
         q = f'{BASE}?demo=1&theme=dark&user=pioneer_kim'
         await pg.goto(q); await pg.evaluate('localStorage.clear()'); await pg.goto(q)
@@ -45,18 +44,9 @@ async def main():
             for i in (0, 2):
                 await pg.locator('.row [data-act=save]').nth(i).click()
         s1 = await grab(pg, q, signin)
-        # a closed contest with two reviews from two demo accounts
-        cid = SAMPLE['id']
-        for user, stars, paid, text in [('pioneer_kim', 5, 'yes', 'Judges replied on Discord within a day. Prize arrived 3 weeks after results.'), ('ana_builds', 4, 'na', 'Clear rules and a fair timeline. Mentors were around on weekends.')]:
-            u = f'{BASE}?demo=1&theme=dark&user={user}#/review/{cid}'
-            await pg.goto(u); await pg.wait_for_selector('.top')
-            if await pg.locator('.top [data-act=signin]').count():
-                await pg.click('.top [data-act=signin]'); await pg.click('[data-act=do-signin]'); await pg.wait_for_selector('.av')
-                await pg.goto(u); await pg.wait_for_timeout(300)
-            await pg.wait_for_selector('[data-star]')
-            await pg.click(f'[data-star="{stars}"]'); await pg.click(f'[data-seg=paid][data-v={paid}]'); await pg.click('[data-seg=replied][data-v=yes]')
-            await pg.fill('#rt', text); await pg.click('#postrv'); await pg.wait_for_selector('.rv')
-        s2 = await grab(pg, f'{BASE}?demo=1&theme=dark&user=pioneer_kim#/c/{cid}')
+        # the made-up contest that comes with the demo, two made-up reviews on it
+        cid = SAMPLE_ID
+        s2 = await grab(pg, f'{BASE}?demo=1&theme=dark&user=pioneer_kim#/c/{cid}', lambda pg: pg.wait_for_selector('.rv'))
 
         async def fill(pg):
             await pg.wait_for_selector('#f-title')

@@ -87,6 +87,7 @@ export function httpApi() {
     listings: () => get('listings'),
     me: () => get('me'),
     putState: (state, seq) => send('PUT', 'me', { state, seq, tz: new Date().getTimezoneOffset() }),
+    past: () => get('past'),
     reviews: (c) => get('reviews?c=' + encodeURIComponent(c)),
     postReview: (b) => send('POST', 'reviews', b),
     approve: (paymentId) => send('POST', 'payments/approve', { paymentId }),
@@ -94,17 +95,25 @@ export function httpApi() {
   };
 }
 
+// Demo only: a made-up contest with made-up reviews. Never on the real list, never on a real contest.
+export const DEMO_CONTEST = { id: 'sample-hack-day', name: 'Sample Hack Day', kind: 'hackathon', due: '2026-11-28', timeKnown: false, prizeUsd: 0, src: 'example.org', url: 'https://example.org/sample-hack-day', pi: false };
+const DEMO_REVIEWS = {
+  'reviews/sample-hack-day/made-up-1.json': { uid: 'made-up-1', stars: 5, paid: 'yes', replied: 'yes', text: 'Judges replied on Discord within a day. Prize arrived 3 weeks after results.', at: Date.UTC(2026, 11, 21, 3) },
+  'reviews/sample-hack-day/made-up-2.json': { uid: 'made-up-2', stars: 4, paid: 'na', replied: 'yes', text: 'Clear rules and a fair timeline. Mentors were around on weekends.', at: Date.UTC(2026, 11, 14, 3) },
+};
+
 // Demo API runs the same server router in the browser, stored in localStorage.
-// ?kyc=0 makes the server refuse reviews as not verified, ?fail=save makes saving fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
+// ?kyc=0 makes the server refuse reviews as not verified, ?fail=save makes saving fail, ?fail=reviews makes reading reviews fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
 export function demoApi(contests) {
   const KEY = 'duesoon-demo-store';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-  const db = load();
+  const db = { ...DEMO_REVIEWS, ...load() };
   const persist = () => localStorage.setItem(KEY, JSON.stringify(db));
   const store = {
     async get(k) { return k in db ? structuredClone(db[k]) : null; },
     async put(k, v) { db[k] = structuredClone(v); persist(); },
-    async list(prefix) { return Object.keys(db).filter((k) => k.startsWith(prefix)).map((k) => structuredClone(db[k])); },
+    async entries(prefix) { return Object.keys(db).filter((k) => k.startsWith(prefix)).map((k) => [k, structuredClone(db[k])]); },
+    async list(prefix) { return (await this.entries(prefix)).map(([, v]) => v); },
   };
   const pi = {
     async me(t) { const m = /^demo:(.+)$/.exec(t || ''); return m ? { uid: 'demo-' + m[1], username: m[1], verified: params.get('kyc') !== '0' } : null; },
@@ -121,6 +130,7 @@ export function demoApi(contests) {
   async function call(method, path, body = {}, query = {}) {
     await wait(slow);
     if (params.get('offline') === '1' && path === 'listings') throw Object.assign(new Error('offline'), { status: 0 });
+    if (params.get('fail') === 'reviews' && method === 'GET' && ['past', 'reviews'].includes(path)) throw Object.assign(new Error('server_error'), { status: 500 });
     if (params.get('fail') === 'save' && method === 'PUT') throw Object.assign(new Error('server_error'), { status: 500 });
     const [status, json] = await route(deps, { method, path, token, body, query });
     if (status >= 400) throw Object.assign(new Error(json.error), { status, code: json.error });
@@ -132,6 +142,7 @@ export function demoApi(contests) {
     listings: () => call('GET', 'listings'),
     me: () => call('GET', 'me'),
     putState: (state, seq) => call('PUT', 'me', { state, seq, tz: new Date().getTimezoneOffset() }),
+    past: () => call('GET', 'past'),
     reviews: (c) => call('GET', 'reviews', {}, { c }),
     postReview: (b) => call('POST', 'reviews', b),
     approve: (paymentId) => call('POST', 'payments/approve', { paymentId }),

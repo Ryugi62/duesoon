@@ -82,6 +82,7 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .seg{display:flex;gap:6px}
 .seg button{flex:1;height:44px;border-radius:10px;border:1px solid var(--ln);display:grid;place-items:center;font-size:14px;font-weight:600;color:var(--sub)}
 .seg button[aria-pressed=true]{border-color:var(--tx);color:var(--tx)}
+[data-k=stars] .hint{text-align:center;margin:-4px 0 12px}
 .starrow{display:flex;justify-content:center;gap:0;margin:8px 0}
 .starrow button{width:52px;height:56px;font-size:40px;line-height:1;color:var(--ln)}
 .starrow button.on{color:var(--tx)}
@@ -89,6 +90,7 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .ban{margin:8px 16px;padding:10px 12px;border-radius:10px;background:var(--sf);border:1px solid var(--ln);font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .ban .lnk{padding:0;min-height:32px;flex:none}
 .ctr{text-align:center;padding:164px 40px 40px}
+.ctr.mid96{padding-top:96px}
 .ctr p{color:var(--sub);margin:8px 0 20px}
 .ctr h2,.ctr p,.bal{text-wrap:balance}
 .spin{width:40px;height:40px;border-radius:50%;border:3px solid var(--ln);border-top-color:var(--ac);margin:0 auto 16px;animation:sp 0.9s linear infinite}
@@ -98,7 +100,18 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .tog[aria-checked=true]{background:var(--ac)}
 .tog[aria-checked=true]:after{transform:translateX(18px)}
 .togb{width:52px;height:44px;display:grid;place-items:center;margin-right:-4px}
-.closed{opacity:.5}
+.row.past .dt{opacity:.5}
+.row.past .t{color:var(--sub)}
+.rvh{height:44px;margin:2px 0;display:grid;place-items:center;flex:none}
+.rvb{height:32px;padding:0 12px;border-radius:10px;background:var(--sf2);font-size:14px;font-weight:600;display:grid;place-items:center}
+.rvh:active .rvb{background:var(--ln)}
+.find{margin:0 16px 4px}
+.st{color:var(--tx);font-weight:600}
+.dtw{position:relative}
+.dtw .ph{position:absolute;left:13px;top:0;line-height:44px;font-size:16px;color:var(--mut);pointer-events:none;display:none}
+.dtw.empty .ph{display:block}
+.dtw.empty .in::-webkit-datetime-edit{opacity:0}
+@media (hover:hover) and (pointer:fine){.dtw.empty:focus-within .ph{display:none}.dtw.empty:focus-within .in::-webkit-datetime-edit{opacity:1}}
 .foot{padding:24px 16px 8px;text-align:center}
 .foot a{font-size:13px;color:var(--sub);display:inline-flex;min-height:44px;align-items:center}
 .toast{position:fixed;left:50%;bottom:80px;transform:translate(-50%,12px);width:calc(100% - 32px);max-width:528px;z-index:30;background:var(--sf2);color:var(--tx);border:1px solid var(--ln);border-radius:12px;padding:12px 14px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none}
@@ -110,7 +123,7 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .about h2{margin:20px 0 6px}
 .about p,.about li{color:var(--sub);margin-bottom:8px}
 .about ul{padding-left:18px}
-.swipe{position:relative;overflow:hidden}
+.swipe{position:relative;overflow:hidden;touch-action:pan-y}
 .swipe-del{position:absolute;inset:0;background:var(--sf2);display:flex;justify-content:flex-end;align-items:center;padding-right:20px;font-weight:600;color:var(--sub)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}

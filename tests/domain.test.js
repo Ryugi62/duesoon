@@ -112,3 +112,32 @@ test('misc text', () => {
   assert.equal(D.initials('pioneer_kim'), 'PK');
   assert.equal(D.initials('ana'), 'AN');
 });
+
+test('A18 past sections: reviewed by newest review, then by closing date; search and filters', () => {
+  const now = Date.UTC(2026, 11, 26);
+  const c = (id, due, x = {}) => ({ id, name: id, kind: 'hackathon', due, src: 'Unstop', ...x });
+  const list = [c('a', '2026-12-01'), c('b', '2026-12-20'), c('z', '2026-12-10'), c('open', '2027-01-20'), c('g', '2026-12-02', { kind: 'contest', src: 'Devpost' })];
+  const sum = { a: { count: 1, avg: 4, paid: 0, decided: 0, last: 5 }, z: { count: 2, avg: 4.5, paid: 1, decided: 1, last: 9 } };
+  const ids = (s) => s.map((x) => [x.title, x.items.map((i) => i.id)]);
+  assert.deepEqual(ids(D.pastSections(list, now, {}, '', sum)), [['Reviewed', ['z', 'a']], ['No reviews yet', ['b', 'g']]]);
+  assert.deepEqual(ids(D.pastSections(list, now, {}, ' DEVP ', sum)), [['No reviews yet', ['g']]]);
+  assert.deepEqual(ids(D.pastSections(list, now, {}, '', {}))[0][0], 'No reviews yet');
+  assert.deepEqual(ids(D.pastSections(list, now, {}, '', null))[0][0], 'Closed');
+  assert.deepEqual(D.pastSections(list, now, { kind: 'grant' }, '', sum), []);
+  assert.deepEqual(D.pastParts(list[2], sum.z, false), ['★ 4.5', '2 reviews', '1 of 1 paid on time']);
+  assert.deepEqual(D.pastParts(list[0], sum.a, false), ['★ 4.0', '1 review']);
+  assert.deepEqual(D.pastParts(list[2], sum.z, true), ['★ 4.5', '2 reviews']);
+  assert.equal(D.emptyPastText({ kind: 'grant' }), 'No past grants yet');
+  assert.equal(D.emptyPastText({ kind: 'all', big: true }), 'No past contests over $10k yet');
+});
+
+test('A19 review bar says what is missing', () => {
+  assert.equal(D.reviewBarText({}), 'Still needed: stars, prizes, replies');
+  assert.equal(D.reviewBarText({ stars: 3, paid: 'yes' }), 'Still needed: replies');
+  assert.match(D.reviewBarText({ stars: 3, paid: 'yes', replied: 'na' }), /^One review per/);
+});
+
+test('same-day contests keep their order after Undo', () => {
+  const a = { id: '1', name: 'A', due: '2027-01-01' }, b = { id: '2', name: 'B', due: '2027-01-01' };
+  assert.deepEqual([b, a].sort(D.bySoonest), [a, b]);
+});

@@ -1,0 +1,194 @@
+"""Flows people walk and ways they slip: double taps, lost answers, Back, keyboard, reading reviews.
+
+Usage: python3 tests/flow_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--only name,name]
+"""
+import asyncio, sys, os, json
+from playwright.async_api import async_playwright
+
+arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
+BASE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'http://localhost:8817/'
+SHOTS, ENGINES, ONLY = arg('--shots', 'tests/shots'), arg('--engines', 'chromium,webkit').split(','), arg('--only', '')
+CID = 'sample-hack-day'
+fails, count = [], 0
+
+
+async def mk(b, q='', w=390, h=844, touch=True, theme='dark', hash=''):
+    c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=touch, color_scheme=theme)
+    p = await c.new_page(); p.errs = []; p.tag = f'{w} {theme}'
+    p.set_default_timeout(7000)
+    p.on('pageerror', lambda e: p.errs.append(str(e)))
+    await p.goto(f'{BASE}?demo=1&theme={theme}{q}{hash}'); await p.wait_for_selector('.top'); await p.wait_for_timeout(450)
+    return c, p
+
+async def sign(p):
+    await p.click('.top [data-act=signin]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await p.wait_for_timeout(350)
+
+async def fill(p):
+    await p.click('[data-nav="2"]'); await p.wait_for_selector('#f-title')
+    await p.fill('#f-title', 'Test Grant Round'); await p.fill('#f-url', 'https://example.org/t'); await p.fill('#f-deadline', '2027-01-18T23:59'); await p.click('[data-kind=grant]'); await p.fill('#f-prize', '$500'); await p.wait_for_timeout(120)
+
+async def save(p, *ids):
+    """Put contests straight into the saved list, as if saved before they closed."""
+    await p.evaluate("""(ids) => { const {D} = __duesoon, k = 'duesoon-demo-store', db = JSON.parse(localStorage[k] || '{}'); const st = db['state/demo-kim_tae.json'] || {saved: {}, reminders: {}}; for (const i of ids) st.saved[i] = D.snapOf(DUESOON_DATA.contests.find(c => c.id === i)); db['state/demo-kim_tae.json'] = st; localStorage[k] = JSON.stringify(db); localStorage['duesoon-signed'] = '1'; }""", list(ids))
+    await p.evaluate("location.hash = '#/saved'"); await p.reload(); await p.wait_for_selector('.swipe,.closed'); await p.wait_for_timeout(700)
+
+H = lambda p: p.evaluate("location.hash || '#/'")
+T = lambda p, s='#app': p.inner_text(s)
+paid = lambda p: p.evaluate("Object.keys(window.__demoPayments || {}).length")
+
+async def cdp_swipe(p, sel, dx):
+    """Finger drag through DevTools (Chromium only)."""
+    b = await p.locator(sel).bounding_box(); s = await p.context.new_cdp_session(p)
+    x, y = b['x'] + b['width'] * .7, b['y'] + b['height'] / 2
+    await s.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    for i in range(1, 11):
+        await s.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x + dx * i / 10, 'y': y}]}); await p.wait_for_timeout(12)
+    await s.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await p.wait_for_timeout(500)
+
+
+async def run(b, eng):
+    shot = lambda p, n: p.screenshot(path=f'{SHOTS}/{eng}-{p.tag.replace(" ", "-")}-{n}.png')
+    def ck(ok, what):
+        global count; count += 1
+        if not ok: fails.append(f'{eng} {what}'); print('  FAIL', eng, what, flush=True)
+
+    async def t_double():
+        c, p = await mk(b); await sign(p); await fill(p)
+        x = await p.locator('[data-act=pay]').bounding_box(); x, y = x['x'] + 100, x['y'] + 20
+        await p.mouse.click(x, y); await p.wait_for_timeout(200); await p.mouse.click(x, y); await p.mouse.click(x, y)
+        await p.wait_for_selector('text=Your contest is live'); await p.wait_for_timeout(1500)
+        n = await p.evaluate("Object.keys(JSON.parse(localStorage['duesoon-demo-store'])).filter(k => k.startsWith('listings/')).length")
+        ck(await paid(p) == 1 and n == 1, f'1 double tap pay: {await paid(p)} payments, {n} listings')
+        await p.click('text=View listing'); await p.wait_for_selector('.facts'); await p.click('[data-act=back]'); await p.wait_for_timeout(400)
+        ck(await H(p) == '#/' , f'back after View listing goes to Explore ({await H(p)})')
+        await c.close()
+        c, p = await mk(b); await sign(p); await p.locator('.row [data-act=save]').nth(3).click(); await p.wait_for_timeout(400); await p.click('[data-nav="1"]'); await p.wait_for_selector('[data-act=unlock]')
+        await p.click('[data-act=unlock]'); await p.wait_for_timeout(150); await p.click('[data-act=unlock]'); await p.wait_for_timeout(3500)
+        ck(await paid(p) == 1 and 'Unlimited' in await T(p), f'1 double tap unlock: {await paid(p)} payments'); ck(not p.errs, f'double errs {p.errs}'); await c.close()
+
+    LOSE = "() => { const t = setInterval(() => { const k = Object.keys(window.__demoPayments || {})[0], q = k && __demoPayments[k]; if (q && q.transaction) { window.__lost = [k, q]; __demoPayments[k] = undefined; clearInterval(t); } }, 5); }"
+    async def t_lost():
+        c, p = await mk(b); await sign(p); await fill(p); await p.evaluate(LOSE); await p.click('[data-act=pay]'); await p.wait_for_timeout(2600)
+        t = await T(p, '.ctr'); await shot(p, 'paid-server-lost')
+        ck('We got your payment' in t and 'Nothing was charged' not in t and 'Try again' not in t, f'2 paid but server lost: {t[:80]!r}')
+        await p.evaluate("() => { __demoPayments[__lost[0]] = __lost[1]; }"); await p.wait_for_timeout(5500)
+        ck('Your contest is live' in await T(p), '2 listing goes live by itself once the server answers'); await c.close()
+        c, p = await mk(b); await sign(p); await p.locator('.row [data-act=save]').nth(3).click(); await p.wait_for_timeout(400); await p.click('[data-nav="1"]'); await p.wait_for_selector('[data-act=unlock]')
+        await p.evaluate(LOSE); await p.click('[data-act=unlock]'); await p.wait_for_timeout(2600); t = await T(p, '#toast'); await shot(p, 'unlock-server-lost')
+        ck('We got your payment' in t, f'2 unlock paid but lost: {t!r}'); ck(await p.locator('[data-act=unlock]').count() == 0, '2 no second unlock button')
+        ck(not p.errs, f'lost errs {p.errs}'); await c.close()
+
+    async def t_swipe():
+        if eng != 'chromium': return
+        c, p = await mk(b); ids = await p.evaluate("DUESOON_DATA.contests.filter(c => __duesoon.D.canRemind(c, Date.now())).slice(0, 3).map(c => c.id)")
+        await save(p, *ids, CID); before = await p.evaluate("[...document.querySelectorAll('[data-swipe]')].map(e => e.dataset.swipe)")
+        ck(await p.evaluate("getComputedStyle(document.querySelector('.swipe')).touchAction") == 'pan-y', '3 touch-action pan-y')
+        ck(await p.locator(f'[data-swipe="{CID}"]').count() == 1, '3 closed row can be swiped')
+        for i in (before[1], CID):
+            await cdp_swipe(p, f'[data-swipe="{i}"] .row', -200); ck(await p.locator(f'[data-swipe="{i}"]').count() == 0, f'3 swipe removes {i}')
+            await p.click('#toast-act'); await p.wait_for_timeout(200)
+        ck(before == await p.evaluate("[...document.querySelectorAll('[data-swipe]')].map(e => e.dataset.swipe)"), 'undo keeps the order'); await c.close()
+
+    async def t_review():
+        c, p = await mk(b); await save(p, CID)
+        ck('Leave a review' not in await T(p) and 'Closed Nov 28' in await T(p), '9-2 closed line'); await shot(p, 'saved-closed')
+        await p.click('.rvh'); await p.wait_for_selector('[data-star]'); ck(await T(p, '#rvbar') == 'Still needed: stars, prizes, replies', '9-3 bar text all'); await shot(p, 'review-empty')
+        await p.click('[data-star="4"]'); ck(await T(p, '#rvbar') == 'Still needed: prizes, replies', '9-3 bar text rest')
+        await p.click('#postrv', force=True); await p.wait_for_timeout(600); await shot(p, 'review-hints')
+        ck(await p.locator('.hint').all_inner_texts() == ['Pick one', 'Pick one'], '9-3 hints'); ck(await p.evaluate("document.activeElement.dataset.seg") == 'paid', '9-3 focus goes to prizes')
+        await p.click('[data-seg=paid][data-v=yes]'); ck(await p.locator('.hint').count() == 1, '9-3 hint leaves once chosen'); await p.click('[data-seg=replied][data-v=no]'); await p.fill('#rt', 'first text')
+        ck((await T(p, '#rvbar')).startswith('One review per'), '9-3 bar text ready')
+        await p.click('#postrv'); await p.wait_for_selector('.rv'); await p.wait_for_timeout(300)
+        ck('Review posted' in await T(p, '#toast.show'), 'posted toast is seen'); ck(await p.locator('.bar [data-act=remind]').count() == 0, '9-2 no bell on closed')
+        await p.click('[data-act=back]'); await p.wait_for_timeout(500); ck(await H(p) == '#/saved', f'back after posting -> {await H(p)}')
+        ck('You rated it ★ 4' in await T(p) and await p.locator('.rvh').count() == 0, '9-2 You rated it'); await shot(p, 'saved-rated')
+        await p.reload(); await p.wait_for_selector('.past'); await p.wait_for_timeout(900); ck('You rated it ★ 4' in await T(p), '9-2 rated after reload')
+        await p.evaluate(f"location.hash = '#/review/{CID}'"); await p.wait_for_selector('[data-star]')
+        ck(await p.locator('[data-star].on').count() == 4 and await p.input_value('#rt') == 'first text', '4 my review filled in')
+        await p.reload(); await p.wait_for_selector('[data-star]'); ck(await p.locator('[data-star].on').count() == 4 and await p.input_value('#rt') == 'first text', '4 filled in after reload')
+        await p.click('text=Cancel'); await p.wait_for_timeout(400); ck(await H(p) == '#/saved', f'cancel -> {await H(p)}')
+        await p.click('.past'); await p.wait_for_selector('.facts'); ck(await H(p) == f'#/c/{CID}', '9-2 row opens the contest'); await p.wait_for_selector('[data-act=write]')
+        await p.click('[data-act=write]'); await p.wait_for_selector('[data-star]'); await p.click('[data-star="2"]'); await p.click('#postrv'); await p.wait_for_selector('.rv'); await p.wait_for_timeout(300)
+        await p.click('[data-act=back]'); await p.wait_for_timeout(400); ck(await H(p) == '#/saved', f'back after editing from the contest -> {await H(p)}')
+        await p.click('.past'); await p.wait_for_selector('.bar'); await p.click('.bar [data-act=save]'); await p.wait_for_timeout(400); ck(await p.get_attribute('.bar [data-act=save]', 'aria-pressed') == 'false', '9-2 unsave on contest')
+        await p.click('.bar [data-act=save]'); ck(await p.get_attribute('.bar [data-act=save]', 'aria-pressed') == 'true', '9-2 save again'); ck(not p.errs, f'review errs {p.errs}'); await c.close()
+        c, p = await mk(b, '&fail=reviews'); await save(p, CID); await p.click('.rvh'); await p.wait_for_selector("text=Couldn't load your review"); ck(await p.locator('#postrv').count() == 0, '4 no posting when mine is unknown'); await c.close()
+        # signed out: write, then sign in at the end
+        c, p = await mk(b, hash=f'#/review/{CID}'); await p.wait_for_selector('[data-star]'); await p.click('[data-star="5"]'); await p.click('[data-seg=paid][data-v=na]'); await p.click('[data-seg=replied][data-v=na]'); await p.click('#postrv'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.rv'); ck('you' in await T(p, '.rv >> nth=0'), 'review posts after signing in'); ck(not p.errs, f'signed-out review errs {p.errs}'); await c.close()
+
+    async def t_mouse():
+        c, p = await mk(b, w=520, h=736, touch=False); await sign(p); await p.click('[data-nav="2"]'); await p.wait_for_selector('#f-title')
+        ck(await p.locator('.dtw.empty .ph').is_visible(), '9-4 pick date text'); await shot(p, 'post-empty')
+        await p.click('#f-title')
+        async def press(sel):
+            x = await p.locator(sel).bounding_box(); await p.mouse.move(x['x'] + 40, x['y'] + 20); await p.mouse.down(); await p.wait_for_timeout(90); await p.mouse.up(); await p.wait_for_timeout(200)
+        await press('[data-kind=grant]'); ck(await p.get_attribute('[data-kind=grant]', 'aria-checked') == 'true', '5 Grant picked on the first press'); ck(await p.locator('#h-title').count() == 1, '5 title hint still comes')
+        await p.fill('#f-title', 'Abc grant'); ck(await p.locator('#h-title').count() == 0, 'hint goes away'); await p.click('#f-url'); await p.keyboard.type('http://x'); await press('#f-prize'); ck(await p.evaluate('document.activeElement.id') == 'f-prize', '5 prize gets focus')
+        await p.focus('#f-deadline'); ck(not await p.locator('.dtw .ph').is_visible(), '9-4 our text hides on focus (mouse)')
+        await p.click('[data-act=pay]', force=True); await p.wait_for_timeout(600); ck(await p.evaluate('document.activeElement.id') == 'f-url', '9-3 pay goes to first bad field'); ck(await paid(p) == 0, '9-3 no wallet')
+        await p.fill('#f-deadline', '2027-01-18T23:59'); ck(await p.locator('.dtw.empty').count() == 0, '9-4 text gone with a value'); await p.fill('#f-deadline', ''); ck(await p.locator('.dtw.empty').count() == 1, '9-4 text back when cleared'); ck(not p.errs, f'mouse errs {p.errs}'); await c.close()
+
+    async def t_chip():
+        for theme in ('dark', 'light'):
+            c, p = await mk(b, w=320, h=568, theme=theme)
+            edge = lambda k: p.evaluate(f"(() => {{ const r = document.querySelector('[data-chip={k}]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }})()")
+            ck(await edge('reviews'), '9-1 Reviews chip visible at 320')
+            await p.locator('[data-chip=big]').scroll_into_view_if_needed(); await p.click('[data-chip=big]'); await p.wait_for_timeout(200); ck(await edge('big'), '6 picked chip fully visible'); await shot(p, 'chip-big')
+            await p.locator('[data-chip=reviews]').scroll_into_view_if_needed(); await p.click('[data-chip=reviews]'); await p.wait_for_timeout(500); await shot(p, 'reviews-big'); await c.close()
+
+    async def t_past():
+        for w, theme in ((390, 'dark'), (320, 'light'), (520, 'dark')):
+            c, p = await mk(b, w=w, theme=theme); await p.click('[data-chip=reviews]'); await p.wait_for_selector('.st'); await shot(p, 'past')
+            ck(await H(p) == '#/reviews' and await p.locator('.sheet').count() == 0, '9-1 opens without sign-in')
+            s = await p.locator('.row .s').first.inner_text(); ck(s == ('★ 4.5 · 2 reviews' if w < 360 else '★ 4.5 · 2 reviews · 1 of 1 paid on time'), f'9-1 line {s!r}')
+            ck([x.lower() for x in await p.locator('.sec').all_inner_texts()] == ['reviewed', 'no reviews yet'], '9-1 sections'); ck(await p.locator('#app .row .bm').count() == 0, '9-1 no bookmarks')
+            ck(await p.evaluate('document.documentElement.scrollWidth <= innerWidth'), '9-1 no sideways scroll')
+            await p.click('.row >> nth=0'); await p.wait_for_selector('.rv >> nth=1'); ck('Judges replied' in await T(p), '9-1 two taps to read reviews'); ck('past contests' not in await T(p), '9-1 no link on closed'); await shot(p, 'sample')
+            await p.click('[data-act=back]'); await p.wait_for_selector('#find')
+            await p.click('#find'); await p.keyboard.type('hack', delay=30); ck(await p.evaluate('document.activeElement.id') == 'find' and await p.input_value('#find') == 'hack', '9-1 typing keeps focus')
+            await p.evaluate('scrollTo(0, 900)'); await p.wait_for_timeout(200); y = await p.evaluate('scrollY'); n = await p.evaluate("[...document.querySelectorAll('.row')].findIndex(r => r.getBoundingClientRect().top > 100)")
+            await p.locator('.row').nth(n).click(); await p.wait_for_selector('.facts'); await p.click('[data-act=back]'); await p.wait_for_selector('#find'); await p.wait_for_timeout(300)
+            ck(await p.input_value('#find') == 'hack' and abs(await p.evaluate('scrollY') - y) < 3, f'9-1 back keeps search and place ({y} -> {await p.evaluate("scrollY")})')
+            await p.fill('#find', 'zzzz'); await p.wait_for_selector('text=No past contests match'); await shot(p, 'past-nomatch'); await p.click('text=Clear search'); ck(await p.evaluate('document.activeElement.id') == 'find' and await p.locator('.row').count() > 5, '9-1 clear search')
+            await p.click('[data-chip=grant]'); ck('No past grants yet' in await T(p), '9-1 no past grants'); await p.click('text=Clear filters'); ck(await H(p) == '#/reviews' and await p.locator('.row').count() > 5, '9-1 clear filters stays in Reviews')
+            await p.click('[data-chip=reviews]'); ck(await H(p) == '#/', '9-1 chip off'); ck(not p.errs, f'past errs {p.errs}')
+            await p.evaluate("location.hash = '#/c/' + DUESOON_DATA.contests.find(c => c.pi).id"); await p.click('text=Read reviews of past contests'); await p.wait_for_selector('#find'); ck(await H(p) == '#/reviews', '9-1 link from open contest'); await c.close()
+        c, p = await mk(b, '&fail=reviews'); await p.click('[data-chip=reviews]'); await p.wait_for_selector("text=Couldn't load reviews"); t = (await p.locator('.sec').all_inner_texts()); ck([x.lower() for x in t] == ['closed'], f'9-1 failed: {t}'); await shot(p, 'past-failed'); await c.close()
+        # past the first 60 rows
+        c, p = await mk(b, hash='#/reviews'); await p.wait_for_selector('.st')
+        for _ in range(8): await p.evaluate('scrollTo(0, 1e9)'); await p.wait_for_timeout(120)
+        ck(await p.locator('.row').count() == await p.evaluate("DUESOON_DATA.contests.filter(c => __duesoon.D.isClosed(c, Date.now())).length"), '9-1 every past contest is reachable'); await c.close()
+
+    async def t_small():
+        c, p = await mk(b); await sign(p); await p.locator('.row [data-act=save]').nth(3).click(); await p.wait_for_timeout(500); await p.click('[data-nav="1"]'); await p.wait_for_selector('.swipe'); await p.reload()
+        seen = []
+        for _ in range(16): seen.append(await T(p)); await p.wait_for_timeout(60)
+        ck(not any('Nothing saved' in s for s in seen) and await p.locator('.swipe').count() == 1, 'no Nothing saved flash on reload')
+        await p.click('.av'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300); await p.evaluate("location.hash = '#/saved'"); await p.wait_for_timeout(300); await shot(p, 'saved-signed-out')
+        ck('Nothing saved' not in await T(p) and 'Sign in to see saved contests' in await T(p), 'signed-out Saved asks to sign in'); await c.close()
+        c, p = await mk(b); await p.evaluate("location.hash = '#/about'"); await p.wait_for_timeout(200); await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips')
+        await p.click('.top [data-act=signin]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.go_back(); await p.wait_for_timeout(400)
+        ck(await p.locator('.sheet').count() == 0 and await H(p) == '#/' and await p.locator('.chips').count() == 1, f'Back closes only the sheet ({await H(p)})'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'next Back leaves')
+        await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips'); await p.click('.top [data-act=signin]'); await p.wait_for_selector('.sheet.open'); await p.click('text=Not now'); await p.wait_for_timeout(400); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'closing a sheet leaves no extra step')
+        await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips'); await p.click('[data-nav="1"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('h1:has-text("Saved")'); await p.wait_for_timeout(400); ck(await H(p) == '#/saved', 'sign-in continues to Saved'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/', f'back from there ({await H(p)})')
+        await p.evaluate("location.hash = '#/c/%'"); await p.wait_for_timeout(300); ck("isn't listed anymore" in await T(p) and not p.errs, f'broken link page {p.errs}'); await c.close()
+        c, p = await mk(b, w=520, h=736, touch=False); await p.focus('.row .bm >> nth=1'); await p.keyboard.press('Enter'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(300)
+        inside = []
+        for k in ['Tab'] * 5 + ['Shift+Tab'] * 5: await p.keyboard.press(k); inside.append(await p.evaluate("!!document.activeElement.closest('.sheet')"))
+        ck(all(inside), f'Tab stays in the sheet {inside}'); await p.keyboard.press('Escape'); await p.wait_for_timeout(300); ck((await p.evaluate("document.activeElement.getAttribute('aria-label')") or '').startswith('Save'), 'Esc returns focus'); ck(not p.errs, f'small errs {p.errs}'); await c.close()
+
+    for n, f in list(locals().items()):
+        if n.startswith('t_') and (not ONLY or n[2:] in ONLY.split(',')):
+            try: await f()
+            except Exception as e: ck(False, f'{n} stopped: {str(e)[:260]}')
+
+
+async def main():
+    os.makedirs(SHOTS, exist_ok=True)
+    async with async_playwright() as pw:
+        for eng in ENGINES:
+            b = await getattr(pw, eng).launch(); await run(b, eng); await b.close()
+    print(json.dumps({'checks': count, 'fail': len(fails)}))
+    sys.exit(1 if fails else 0)
+
+asyncio.run(main())

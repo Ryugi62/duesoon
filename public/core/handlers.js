@@ -65,6 +65,20 @@ export async function getReviews(deps, cid, token) {
   return { reviews: all.map(({ uid: u, username, ...r }) => ({ ...r, mine: !!uid && u === uid })) };
 }
 
+// Every contest's review numbers in one answer, plus host listings that already closed (the open list leaves them out).
+export async function getPast(deps, token) {
+  const uid = token ? (await deps.pi.me(token).catch(() => null))?.uid || null : null;
+  const [entries, listings] = await Promise.all([deps.store.entries('reviews/'), deps.store.list('listings/')]);
+  const by = {};
+  for (const [key, r] of entries) if (r) (by[key.split('/')[1]] ||= []).push(r);
+  const summaries = {};
+  for (const [id, list] of Object.entries(by)) {
+    const mine = uid && list.find((r) => r.uid === uid);
+    summaries[id] = { ...D.reviewSummary(list), last: Math.max(...list.map((r) => r.at || 0)), ...(mine ? { mine: mine.stars } : {}) };
+  }
+  return { summaries, listings: listings.filter((l) => l && D.isClosed(l, deps.now())) };
+}
+
 export async function postReview(deps, token, body) {
   const u = await me(deps, token);
   if (u.verified === false) throw new HttpError(403, 'not_verified');
@@ -104,7 +118,7 @@ export async function completePayment(deps, token, paymentId, txid) {
   if (p.user_uid !== u.uid) throw new HttpError(403, 'not_your_payment');
   const tx = txid || p.transaction?.txid;
   if (!tx) throw new HttpError(409, 'no_transaction');
-  checkMetadata(p.metadata, deps.now());
+  checkMetadata(p.metadata, 0); // already paid: a deadline that passed meanwhile must not block it
   if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
   if (!p.status?.developer_completed) await deps.pi.complete(paymentId, tx);
   try {

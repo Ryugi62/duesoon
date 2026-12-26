@@ -1,12 +1,14 @@
-"""Made-up contests for tests and previews. Reviews we write ourselves only ever go on these, never on a real contest."""
+"""Made-up contests for tests. Reviews we write ourselves only ever go on these, never on a real contest."""
 import json
 
-SAMPLE = {'id': 'sample-hack-day', 'name': 'Sample Hack Day', 'kind': 'hackathon', 'due': '2026-11-28', 'timeKnown': False,
-          'prizeUsd': 0, 'src': 'example.org', 'url': 'https://example.org/sample-hack-day', 'pi': False}
+SAMPLE_ID = 'sample-hack-day'  # comes with ?demo=1 (public/adapters.js), closed, two made-up reviews
 
 
 async def add_contests(ctx, *contests):
     """Append contests to the bundled data for this browser context only."""
+    if not contests:
+        return
+
     async def handle(route):
         r = await route.fetch()
         body = await r.text() + ';window.DUESOON_DATA.contests.push(...' + json.dumps(contests) + ');'

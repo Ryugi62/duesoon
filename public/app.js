@@ -1,8 +1,10 @@
 // Duesoon app: state and rendering. Rules live in core/domain.js, outside world in adapters.js.
 import * as D from './core/domain.js';
-import { DEMO, realPi, demoPi, httpApi, demoApi } from './adapters.js';
+import { createPayments } from './core/payments.js';
+import { DEMO, DEMO_CONTEST, realPi, demoPi, httpApi, demoApi } from './adapters.js';
 
 const DATA = window.DUESOON_DATA || { built: null, contests: [] };
+if (DEMO && !DATA.contests.some((c) => c.id === DEMO_CONTEST.id)) DATA.contests = [...DATA.contests, DEMO_CONTEST];
 const params = new URLSearchParams(location.search);
 const pi = DEMO ? demoPi() : realPi();
 const api = DEMO ? demoApi(DATA.contests) : httpApi();
@@ -18,16 +20,21 @@ document.documentElement.classList.toggle('light', theme === 'light');
 document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#000000');
 
 // ---------- state (one place) ----------
-const LS = { state: 'duesoon-state', listings: 'duesoon-listings', signed: 'duesoon-signed' };
+const LS = { state: 'duesoon-state', listings: 'duesoon-listings', signed: 'duesoon-signed', paid: 'duesoon-paid' };
 const readLS = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const S = {
   user: null,
+  signing: false, // finishing the sign-in from last time
   state: { saved: {}, reminders: {}, unlimited: false },
   filter: { kind: 'all', big: false },
   listings: readLS(LS.listings, { at: 0, items: [] }),
   offline: false,
   config: { sandbox: DEMO, piReady: DEMO },
   reviews: {}, // id -> {loading, error, list}
+  past: { at: 0, loading: false, error: false, summaries: null, listings: [] }, // review numbers per contest + closed host listings
+  q: '', // search in past contests
+  unsaved: {}, // id -> snapshot, so a bookmark can be turned back on
+  chipX: 0,
   draft: { title: '', url: '', deadline: '', kind: '', prize: '' },
   touched: {},
   pay: null, // {view:'confirming'|'done'|'cancelled'|'failed'|'queued', listing, txid}
@@ -40,10 +47,10 @@ const S = {
 const allContests = () => {
   const seen = new Set();
   const out = [];
-  for (const c of [...S.listings.items, ...DATA.contests]) if (!seen.has(c.id)) { seen.add(c.id); out.push(c); }
+  for (const c of [...S.listings.items, ...S.past.listings, ...DATA.contests]) if (!seen.has(c.id)) { seen.add(c.id); out.push(c); }
   return out;
 };
-const findContest = (id) => allContests().find((c) => c.id === id) || S.state.saved[id] || null;
+const findContest = (id) => allContests().find((c) => c.id === id) || S.state.saved[id] || S.unsaved[id] || null;
 
 // ---------- small UI parts ----------
 const logo = (size = 22) => `<span class="logo" aria-hidden="true">${icon('lg', size)}</span>`;
@@ -64,40 +71,87 @@ function subline(c) {
   return parts.map((p) => (p.hot ? `<span class="hl">${esc(p.text)}</span>` : esc(p.text))).join(' · ');
 }
 function tileHtml(c) { const t = D.tile(c); return `<div class="dt" aria-hidden="true"><i>${t.mon}</i><s>${t.day}</s></div>`; }
-function row(c, { bm = true } = {}) {
-  return `<div class="row tap" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${subline(c)}</div>${c.host ? '<div class="tag">Listed by host</div>' : ''}</div>${bm ? bmButton(c) : ''}</div>`;
+function row(c, { bm = true, sub = subline(c) } = {}) {
+  return `<div class="row tap" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${sub}</div>${c.host ? '<div class="tag">Listed by host</div>' : ''}</div>${bm ? bmButton(c) : ''}</div>`;
 }
 
 // ---------- screens ----------
 const CHUNK = 60;
 let feed = [], feedAt = 0;
+function chipsHtml(past) {
+  const f = S.filter;
+  const chips = [['all', 'All', !past && f.kind === 'all' && !f.big], ['reviews', 'Reviews', past], ['hackathon', 'Hackathons', f.kind === 'hackathon'], ['grant', 'Grants', f.kind === 'grant'], ['big', 'Prize $10k+', f.big]];
+  return `<div class="chips" role="toolbar" aria-label="Filters">${chips.map(([k, t, on]) => `<button class="chip" data-chip="${k}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+}
+function setFeed(secs, toHtml) {
+  feed = secs.flatMap((x) => [{ sec: x.title }, ...x.items]);
+  feedAt = 0; feedRow = toHtml;
+  return `<div id="feed"></div><div id="more" aria-hidden="true" style="height:1px"></div>`;
+}
+let feedRow = row;
 function explore() {
   const f = S.filter;
-  const chips = [['all', 'All', f.kind === 'all' && !f.big], ['hackathon', 'Hackathons', f.kind === 'hackathon'], ['grant', 'Grants', f.kind === 'grant'], ['big', 'Prize $10k+', f.big]];
   let h = topBar();
   if (S.incomplete) h += `<div class="ban" role="status"><span>A payment from earlier wasn't finished.</span><button class="lnk" data-act="finish">Finish now</button></div>`;
   if (S.offline) h += `<div class="ban" role="status"><span>Offline. Showing list from ${agoText()}.</span><button class="lnk" data-act="retry">Retry</button></div>`;
-  h += `<div class="chips" role="toolbar" aria-label="Filters">${chips.map(([k, t, on]) => `<button class="chip" data-chip="${k}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+  h += chipsHtml(false);
   const secs = D.buildSections(allContests(), now(), f, tz());
   if (!DATA.contests.length && !S.listings.items.length) {
     h += `<div class="ctr"><h2>Couldn't load contests</h2><p>Check your connection.</p><button class="btn ghost inl" data-act="retry">Retry</button></div>`;
   } else if (!secs.length) {
     h += `<div class="ctr"><h2>${esc(D.emptyFilterText(f))}</h2><p>New ones are added daily.</p><button class="btn ghost inl" data-act="clear">Clear filters</button></div>`;
   } else {
-    feed = secs.flatMap((s) => [{ sec: s.title }, ...s.items]);
-    feedAt = 0;
-    h += `<div id="feed"></div><div id="more" aria-hidden="true" style="height:1px"></div>`;
+    h += setFeed(secs, row);
   }
   h += `<div class="foot"><a href="#/about">About · Privacy</a></div>`;
   return h + nav(0);
 }
-function feedHtml(items) { return items.map((x) => (x.sec ? `<h2 class="sec">${esc(x.sec)}</h2>` : row(x))).join(''); }
+function feedHtml(items) { return items.map((x) => (x.sec ? `<h2 class="sec">${esc(x.sec)}</h2>` : feedRow(x))).join(''); }
 function appendFeed() {
   const el = document.getElementById('feed');
   if (!el || feedAt >= feed.length) return;
   el.insertAdjacentHTML('beforeend', feedHtml(feed.slice(feedAt, feedAt + CHUNK)));
   feedAt += CHUNK;
 }
+// Past contests: the way to read reviews. Only #past changes while typing, so the keyboard stays.
+function reviewsPage() {
+  return topBar() + chipsHtml(true) + `<div class="find"><input id="find" class="in" type="search" value="${esc(S.q)}" placeholder="Find a past contest" aria-label="Find a past contest" autocomplete="off" autocapitalize="off" enterkeyhint="search"></div><div id="past">${pastHtml()}</div>` + nav(0);
+}
+function pastRow(c) {
+  const [first, ...rest] = D.pastParts(c, S.past.summaries?.[c.id], innerWidth < 360).map(esc);
+  return row(c, { bm: false, sub: [S.past.summaries?.[c.id]?.count ? `<span class="st">${first}</span>` : first, ...rest].join(' · ') });
+}
+function pastHtml() {
+  const P = S.past;
+  feed = [];
+  if (!P.summaries && !P.error) return `<p class="p note" style="margin:12px 0" role="status">Loading reviews…</p>`;
+  const h = P.error ? `<div class="ban" role="status"><span>Couldn't load reviews.</span><button class="lnk" data-act="reload-past">Retry</button></div>` : '';
+  const secs = D.pastSections(allContests(), now(), S.filter, S.q, P.error ? null : P.summaries);
+  if (secs.length) return h + setFeed(secs, pastRow);
+  if (S.q.trim()) return h + `<div class="ctr mid96"><h2>No past contests match</h2><p>Try a shorter name. Contests show here once they close.</p><button class="btn ghost inl" data-act="clear-search">Clear search</button></div>`;
+  return h + `<div class="ctr mid96"><h2>${esc(D.emptyPastText(S.filter))}</h2><p>Contests show here once they close.</p><button class="btn ghost inl" data-act="clear">Clear filters</button></div>`;
+}
+function drawPast(keep = 0) {
+  const el = document.getElementById('past');
+  if (el) { el.innerHTML = pastHtml(); watchFeed(keep); if (keep) scrollTo(0, keep); }
+}
+// Review numbers. Kept on screen while a newer answer is on its way.
+async function loadPast() {
+  const who = S.user?.uid;
+  S.past.loading = true;
+  let next;
+  try { const r = await api.past(); next = { at: now(), summaries: r.summaries || {}, listings: r.listings || [], error: false }; }
+  catch { next = { error: !S.past.summaries }; }
+  if (who !== S.user?.uid) return; // signed in meanwhile: that load has my own stars
+  const before = JSON.stringify([S.past.summaries, S.past.listings, S.past.error]);
+  S.past = { ...S.past, ...next, loading: false };
+  if (before === JSON.stringify([S.past.summaries, S.past.listings, S.past.error])) return;
+  const r = parseRoute();
+  if (r.name === 'reviews') drawPast(scrollY);
+  else if (r.name === 'saved' || (r.id && !$app.querySelector('.facts,[data-star]'))) rerenderKeepFocus();
+}
+const freshPast = () => { if (!S.past.loading && now() - S.past.at > 60000) loadPast(); };
+
 function agoText() {
   const at = Math.max(S.listings.at || 0, Date.parse(DATA.built) || 0);
   const m = Math.max(1, Math.round((now() - at) / 60000));
@@ -108,6 +162,7 @@ function agoText() {
 
 function detail(id) {
   const c = findContest(id);
+  if (!c && id.startsWith('h-') && !S.past.at && !S.past.error) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><p class="p note" style="margin-top:16px" role="status">Loading contest…</p>`;
   if (!c) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>This contest isn't listed anymore</h2><p>It was removed, or the link is wrong.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>`;
   const n = D.daysLeft(c, now(), tz());
   const dl = D.deadlineText(c, tz());
@@ -120,7 +175,7 @@ function detail(id) {
 <div class="facts"><div class="fx"><span>Deadline</span><span>${esc(dl.main)}<small>${esc(dl.sub)}</small></span></div>${prize ? `<div class="fx"><span>Prizes</span><span>${esc(prize)}</span></div>` : ''}<div class="fx"><span>Source</span><span>${esc(host)}</span></div></div>`;
   h += reviewsBlock(c);
   const remOn = !!S.state.reminders[c.id];
-  h += `<div class="bar">${bmButton(c).replace('class="bm"', 'class="ib"')}<button class="ib" data-act="remind" data-id="${esc(c.id)}" aria-pressed="${remOn}" aria-label="Deadline reminder">${icon('bell')}</button><button class="btn" data-act="open" data-url="${esc(c.url)}">Official page ${icon('ext', 18)}</button></div>`;
+  h += `<div class="bar">${bmButton(c).replace('class="bm"', 'class="ib"')}${D.isClosed(c, now()) ? '' : `<button class="ib" data-act="remind" data-id="${esc(c.id)}" aria-pressed="${remOn}" aria-label="Deadline reminder">${icon('bell')}</button>`}<button class="btn" data-act="open" data-url="${esc(c.url)}">Official page ${icon('ext', 18)}</button></div>`;
   return h;
 }
 function reviewsBlock(c) {
@@ -134,6 +189,7 @@ function reviewsBlock(c) {
   const mine = list.find((x) => x.mine);
   if (!sum.count) {
     h += `<p class="p bal" style="margin:8px 0 12px;color:var(--sub)">No reviews yet.${closed ? ' Joined this one? Be the first.' : ' Reviews open after it closes.'}</p>`;
+    if (!closed) h += `<div class="p" style="margin-top:-12px"><a class="lnk" href="#/reviews">Read reviews of past contests</a></div>`;
   } else {
     h += `<div class="p" style="display:flex;align-items:center;gap:10px;margin:8px 0 4px"><b style="font-size:28px">${sum.avg.toFixed(1)}</b><span class="stars" aria-label="${sum.avg} out of 5">${D.starsText(sum.avg)}</span><span class="note">${sum.count} review${sum.count > 1 ? 's' : ''}</span></div>`;
     if (sum.decided) h += `<div class="p note" style="margin-bottom:8px">Prizes paid on time: <b style="color:var(--tx)">${sum.paid} of ${sum.decided}</b> who won</div>`;
@@ -146,21 +202,26 @@ const monthYear = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'sho
 
 function saved() {
   let h = topBar() + `<div class="p" style="padding-top:16px"><h1>Saved</h1></div>`;
+  if (S.signing) return h + `<p class="p note" style="margin-top:12px" role="status">Loading saved contests…</p>` + nav(1);
+  if (!S.user) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">${SIGNIN_TITLES.saved}</h2><p>Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn ghost inl" data-act="signin-saved">Sign in</button></div>` + nav(1);
   const items = Object.values(S.state.saved);
   if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest. We'll remind you before it closes.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>` + nav(1);
-  const open = items.filter((c) => !D.isClosed(c, now())).sort((a, b) => D.deadlineMs(a) - D.deadlineMs(b));
-  const closed = items.filter((c) => D.isClosed(c, now())).sort((a, b) => D.deadlineMs(b) - D.deadlineMs(a));
+  const open = items.filter((c) => !D.isClosed(c, now())).sort(D.bySoonest);
+  const closed = items.filter((c) => D.isClosed(c, now())).sort(D.byLatest);
   const on = D.remindersOn(S.state, now(), tz());
   h += S.state.unlimited
     ? `<div class="ban" style="margin-top:12px"><span>Reminders on for ${on} saved</span><span class="note">Unlimited</span></div>`
-    : `<div class="ban" style="margin-top:12px"><span>Reminders on for ${Math.min(on, D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free</span><button class="lnk" data-act="unlock">All for ${D.PRICE_REMINDERS} Pi</button></div>`;
+    : `<div class="ban" style="margin-top:12px"><span>Reminders on for ${Math.min(on, D.FREE_REMINDERS)} of ${D.FREE_REMINDERS} free</span>${unlocking() ? '<span class="note">Payment received</span>' : `<button class="lnk" data-act="unlock">All for ${D.PRICE_REMINDERS} Pi</button>`}</div>`;
   h += open.map((c) => {
     const n = D.daysLeft(c, now(), tz());
     const days = S.state.reminders[c.id] || 0;
     return `<div class="swipe" data-swipe="${esc(c.id)}"><div class="swipe-del" aria-hidden="true">Remove</div><div class="row tap" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s wrap">${esc(D.savedText(c, days, now(), tz()))}</div></div><div class="rt"><span class="cd ${D.isHot(n) ? 'hot' : ''}">${D.pillText(n)}</span>${D.canRemind(c, now(), tz()) ? `<button class="togb" data-act="remind" data-id="${esc(c.id)}" aria-label="Reminder for ${esc(c.name)}"><span class="tog" role="switch" aria-checked="${!!days}"></span></button>` : ''}</div></div></div>`;
   }).join('');
   if (closed.length) {
-    h += `<h2 class="sec">Closed</h2>` + closed.map((c) => `<div class="row tap closed" data-go="#/review/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${esc(D.closedText(c))} · Leave a review?</div></div></div>`).join('');
+    h += `<h2 class="sec">Closed</h2>` + closed.map((c) => {
+      const stars = S.past.summaries?.[c.id]?.mine;
+      return `<div class="swipe" data-swipe="${esc(c.id)}"><div class="swipe-del" aria-hidden="true">Remove</div><div class="row tap past" data-go="#/c/${encodeURIComponent(c.id)}" role="link" tabindex="0">${tileHtml(c)}<div class="mid"><div class="t">${esc(c.name)}</div><div class="s">${esc(D.closedText(c))}${stars ? ` · You rated it ★ ${stars}` : ''}</div></div>${stars ? '' : `<button class="rvh" data-act="write" data-id="${esc(c.id)}" aria-label="Review ${esc(c.name)}"><span class="rvb">Review</span></button>`}</div></div>`;
+    }).join('');
   }
   return h + nav(1);
 }
@@ -168,18 +229,25 @@ function saved() {
 function reviewPage(id) {
   const c = findContest(id);
   if (!c) return detail(id);
-  const f = S.review && S.review.id === id ? S.review : (S.review = initReview(id));
-  if (f.blocked) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews are for verified Pioneers</h2><p>One real person, one review. That's what makes these ratings worth reading. Finish KYC in the Pi app, then come back.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
+  if (S.review?.id === id && S.review.blocked) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews are for verified Pioneers</h2><p>One real person, one review. That's what makes these ratings worth reading. Finish KYC in the Pi app, then come back.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
   if (!D.canReview(c, now())) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews open after it closes</h2><p>People can only tell if prizes were paid once a contest is over.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
-  const seg = (name, opts) => `<div class="seg" role="radiogroup">${opts.map(([v, t]) => `<button role="radio" data-seg="${name}" data-v="${v}" aria-pressed="${f[name] === v}" aria-checked="${f[name] === v}">${t}</button>`).join('')}</div>`;
-  const ok = D.validateReview(f).ok;
-  return `<header class="top"><button class="lnk" data-act="back">Cancel</button><div class="sp"></div><b style="font-size:15px">Review</b><div class="sp"></div><div style="width:52px"></div></header>
-<div class="p" style="padding-top:16px"><p class="note">${esc(c.name)} · ${esc(D.closedText(c).replace('Closed', 'closed'))}</p><div class="starrow" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map((k) => `<button class="${k <= f.stars ? 'on' : ''}" data-star="${k}" role="radio" aria-checked="${k === f.stars}" aria-label="${k} star${k > 1 ? 's' : ''}">★</button>`).join('')}</div></div>
-<div class="fld"><span class="lb">Were prizes paid on time?</span>${seg('paid', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't win"]])}</div>
-<div class="fld"><span class="lb">Did organizers reply to questions?</span>${seg('replied', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't ask"]])}</div>
+  const top = `<header class="top"><button class="lnk" data-act="back">Cancel</button><div class="sp"></div><b style="font-size:15px">Review</b><div class="sp"></div><div style="width:52px"></div></header>
+<div class="p" style="padding-top:16px"><p class="note">${esc(c.name)} · ${esc(D.closedText(c).replace('Closed', 'closed'))}</p>`;
+  // Never show an empty form before we know whether this person already wrote one: posting it would replace theirs.
+  if (S.review?.id !== id) {
+    const r = S.reviews[id];
+    if (S.signing || !r || r.loading) return top + `<p class="note" style="margin-top:16px" role="status">Loading your review…</p></div>`;
+    if (r.error) return top + `<div style="margin-top:16px"><span class="note">Couldn't load your review.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(id)}">Retry</button></div></div>`;
+    S.review = initReview(id);
+  }
+  const f = S.review;
+  const seg = (name, label, opts) => `<div class="seg" role="radiogroup" aria-label="${label}">${opts.map(([v, t]) => `<button role="radio" data-seg="${name}" data-v="${v}" aria-pressed="${f[name] === v}" aria-checked="${f[name] === v}">${t}</button>`).join('')}</div>`;
+  return top + `<div data-k="stars"><div class="starrow" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map((k) => `<button class="${k <= f.stars ? 'on' : ''}" data-star="${k}" role="radio" aria-checked="${k === f.stars}" aria-label="${k} star${k > 1 ? 's' : ''}">★</button>`).join('')}</div></div></div>
+<div class="fld" data-k="paid"><span class="lb">Were prizes paid on time?</span>${seg('paid', 'Were prizes paid on time?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't win"]])}</div>
+<div class="fld" data-k="replied"><span class="lb">Did organizers reply to questions?</span>${seg('replied', 'Did organizers reply to questions?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't ask"]])}</div>
 <div class="fld"><label for="rt">Anything others should know? (optional)</label><textarea id="rt" class="in" maxlength="${D.REVIEW_MAX}" placeholder="Judging, rules, timing…">${esc(f.text)}</textarea><p class="note" id="rc" style="text-align:right;margin-top:4px">${f.text.length} / ${D.REVIEW_MAX}</p></div>
 <div style="height:120px"></div>
-<div class="bar" style="flex-direction:column"><button class="btn" id="postrv" data-act="post-review" aria-disabled="${!ok}">${f.sending ? 'Posting…' : 'Post review'}</button><p class="note" style="text-align:center">One review per verified Pioneer. You can edit it later.</p></div>`;
+<div class="bar" style="flex-direction:column"><button class="btn" id="postrv" data-act="post-review"></button><p class="note" id="rvbar" style="text-align:center" aria-live="polite"></p></div>`;
 }
 function initReview(id) {
   const mine = S.reviews[id]?.list?.find((x) => x.mine);
@@ -190,22 +258,61 @@ function postPage() {
   const p = S.pay;
   const top = topBar();
   if (p?.view === 'confirming') return top + `<div class="ctr"><div class="spin" role="progressbar" aria-label="Confirming"></div><h2>Confirming your payment</h2><p>This takes a few seconds. Keep this screen open.</p></div>` + nav(2);
-  if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your contest is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><a class="btn" style="margin-bottom:10px" href="#/c/${encodeURIComponent(p.listing.id)}">View listing</a><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
+  if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your contest is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><button class="btn" style="margin-bottom:10px" data-act="view-listing">View listing</button><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
   if (p?.view === 'queued') return top + `<div class="ctr"><h2>We got your payment</h2><p>Your listing will appear within 10 minutes.</p><a class="btn ghost" href="#/">Back to Explore</a><div class="note" style="margin-top:10px">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
   if (p?.view === 'cancelled' || p?.view === 'failed') return top + `<div class="ctr"><h2>${p.view === 'cancelled' ? 'Payment cancelled' : "Payment didn't go through"}</h2><p>Nothing was charged. Your details are still here.</p><button class="btn" data-act="pay-retry">Try again</button></div>` + nav(2);
   const d = S.draft;
-  const v = D.validatePost(draftForCheck(), now());
-  const hint = (k) => (S.touched[k] && v.errors[k] ? `<p class="hint" id="h-${k}">${esc(v.errors[k])}</p>` : '');
-  const preview = v.errors.title || v.errors.url || v.errors.deadline || v.errors.kind ? previewContest() : D.listingFromDraft(draftForCheck(), 'preview');
   return top + `<div class="p" style="padding:16px 16px 12px"><h1>Post a contest</h1><p class="note" style="margin-top:4px">Shows in the list right away, marked Listed by host.</p></div>
-<div class="fld"><label for="f-title">Title</label><input id="f-title" class="in" data-f="title" value="${esc(d.title)}" maxlength="120" placeholder="Open Source Grants — Winter round" autocomplete="off">${hint('title')}</div>
-<div class="fld"><label for="f-url">Official page</label><input id="f-url" class="in" data-f="url" value="${esc(d.url)}" inputmode="url" placeholder="https://example.org/grants" autocomplete="off" autocapitalize="off">${hint('url')}</div>
-<div class="fld"><label for="f-deadline">Deadline (your time, ${D.tzLabel(tz())})</label><input id="f-deadline" class="in" type="datetime-local" data-f="deadline" value="${esc(d.deadline)}">${hint('deadline')}</div>
-<div class="fld"><span class="lb">Kind</span><div class="seg" role="radiogroup">${[['hackathon', 'Hackathon'], ['grant', 'Grant'], ['contest', 'Other']].map(([k, t]) => `<button role="radio" data-kind="${k}" aria-pressed="${d.kind === k}" aria-checked="${d.kind === k}">${t}</button>`).join('')}</div>${hint('kind')}</div>
-<div class="fld"><label for="f-prize">Prize or amount</label><input id="f-prize" class="in" data-f="prize" value="${esc(d.prize)}" maxlength="40" placeholder="Up to $10,000" autocomplete="off">${hint('prize')}</div>
-<h2 class="sec" style="padding-top:4px">Preview</h2><div id="preview">${previewRow(preview)}</div>
+<div class="fld" data-k="title"><label for="f-title">Title</label><input id="f-title" class="in" data-f="title" value="${esc(d.title)}" maxlength="120" placeholder="Open Source Grants — Winter round" autocomplete="off"></div>
+<div class="fld" data-k="url"><label for="f-url">Official page</label><input id="f-url" class="in" data-f="url" value="${esc(d.url)}" inputmode="url" placeholder="https://example.org/grants" autocomplete="off" autocapitalize="off"></div>
+<div class="fld" data-k="deadline"><label for="f-deadline">Deadline (your time, ${D.tzLabel(tz())})</label><div class="dtw"><input id="f-deadline" class="in" type="datetime-local" data-f="deadline" value="${esc(d.deadline)}"><span class="ph" aria-hidden="true">Pick date and time</span></div></div>
+<div class="fld" data-k="kind"><span class="lb">Kind</span><div class="seg" role="radiogroup" aria-label="Kind">${[['hackathon', 'Hackathon'], ['grant', 'Grant'], ['contest', 'Other']].map(([k, t]) => `<button role="radio" data-kind="${k}" aria-pressed="${d.kind === k}" aria-checked="${d.kind === k}">${t}</button>`).join('')}</div></div>
+<div class="fld" data-k="prize"><label for="f-prize">Prize or amount</label><input id="f-prize" class="in" data-f="prize" value="${esc(d.prize)}" maxlength="40" placeholder="Up to $10,000" autocomplete="off"></div>
+<h2 class="sec" style="padding-top:4px">Preview</h2><div id="preview"></div>
 <div style="height:96px"></div>
-<div class="bar above"><button class="btn" data-act="pay" aria-disabled="${!v.ok}">Pay ${D.PRICE_LISTING} Pi and publish</button></div>` + nav(2);
+<div class="bar above"><button class="btn" data-act="pay"></button></div>` + nav(2);
+}
+// Forms change in place. Redrawing them would swap a button out from under the finger that is pressing it.
+function syncHints(errors, show) {
+  for (const box of $app.querySelectorAll('[data-k]')) {
+    const k = box.dataset.k, text = show(k) ? errors[k] : '';
+    let el = box.querySelector('.hint');
+    if (!text) { el?.remove(); continue; }
+    if (!el) { el = document.createElement('p'); el.className = 'hint'; el.id = 'h-' + k; box.append(el); }
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+function setBtn(btn, text, off) { if (btn.textContent !== text) btn.textContent = text; btn.setAttribute('aria-disabled', String(off)); }
+const mark = (el, on) => { el.setAttribute('aria-pressed', String(on)); el.setAttribute('aria-checked', String(on)); };
+function syncPost() {
+  const btn = $app.querySelector('[data-act=pay]');
+  if (!btn) return;
+  const d = S.draft, v = D.validatePost(draftForCheck(), now());
+  for (const b of $app.querySelectorAll('[data-kind]')) mark(b, b.dataset.kind === d.kind);
+  const dl = document.getElementById('f-deadline');
+  dl.parentElement.classList.toggle('empty', !dl.value && !dl.validity.badInput);
+  document.getElementById('preview').innerHTML = previewRow(v.errors.title || v.errors.url || v.errors.deadline || v.errors.kind ? previewContest() : D.listingFromDraft(draftForCheck(), 'preview'));
+  syncHints(v.errors, (k) => S.touched[k]);
+  if (flow.busy()) setBtn(btn, 'Opening Pi wallet…', true);
+  else setBtn(btn, `Pay ${D.PRICE_LISTING} Pi and publish`, !v.ok);
+}
+function syncReview() {
+  const f = S.review, btn = document.getElementById('postrv');
+  if (!f || !btn) return;
+  const v = D.validateReview(f);
+  for (const b of $app.querySelectorAll('[data-star]')) { b.classList.toggle('on', +b.dataset.star <= f.stars); b.setAttribute('aria-checked', String(+b.dataset.star === f.stars)); }
+  for (const b of $app.querySelectorAll('[data-seg]')) mark(b, f[b.dataset.seg] === b.dataset.v);
+  syncHints(v.errors, () => f.tried);
+  setBtn(btn, f.sending ? 'Posting…' : 'Post review', !v.ok || !!f.sending);
+  const bar = document.getElementById('rvbar'), text = D.reviewBarText(f);
+  if (bar.textContent !== text) bar.textContent = text;
+}
+// Take the person to the first field that still needs something.
+function goToFirstHint() {
+  const box = $app.querySelector('.hint')?.closest('[data-k]');
+  if (!box) return;
+  box.querySelector('input,button')?.focus({ preventScroll: true });
+  box.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function draftForCheck() {
   const d = S.draft;
@@ -241,41 +348,82 @@ let current = '';
 function parseRoute() {
   const h = location.hash.replace(/^#/, '') || '/';
   const m = /^\/(c|review)\/(.+)$/.exec(h);
-  if (m) return { name: m[1] === 'c' ? 'detail' : 'review', id: decodeURIComponent(m[2]) };
-  return { name: { '/': 'explore', '/saved': 'saved', '/post': 'post', '/about': 'about' }[h] || 'explore' };
+  if (m) {
+    let id = m[2];
+    try { id = decodeURIComponent(id); } catch { /* broken link: shows the not-listed page */ }
+    return { name: m[1] === 'c' ? 'detail' : 'review', id };
+  }
+  return { name: { '/': 'explore', '/reviews': 'reviews', '/saved': 'saved', '/post': 'post', '/about': 'about' }[h] || 'explore' };
 }
 let io = null;
 function render() {
   const r = parseRoute();
   const key = r.name + (r.id || '');
   if (current && current !== key) S.scroll[current] = scrollY;
-  const html = r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
+  const chipsWas = $app.querySelector('.chips');
+  if (chipsWas) S.chipX = chipsWas.scrollLeft;
+  const html = r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
   $app.className = 'app' + (['detail', 'review'].includes(r.name) ? ' has-bar' : '');
   $app.innerHTML = html;
-  if (r.name === 'explore') {
-    appendFeed();
-    const want = S.scroll[key] || 0;
-    while (want > document.body.scrollHeight - innerHeight && feedAt < feed.length) appendFeed();
-    io?.disconnect();
-    const more = document.getElementById('more');
-    if (more) { io = new IntersectionObserver((e) => { if (e[0].isIntersecting) appendFeed(); }, { rootMargin: '800px' }); io.observe(more); }
-  }
-  if (r.name === 'detail' && !S.reviews[r.id]) loadReviews(r.id);
+  const chips = $app.querySelector('.chips');
+  if (chips) chips.scrollLeft = S.chipX;
+  syncPost(); syncReview();
+  if (r.name === 'reviews' || r.name === 'saved' || r.id?.startsWith('h-')) freshPast();
+  if (r.name === 'explore' || r.name === 'reviews') watchFeed(S.scroll[key] || 0);
+  if (r.id && !S.reviews[r.id] && !S.signing && findContest(r.id)) loadReviews(r.id);
   const restore = current !== key ? (S.scroll[key] || 0) : scrollY;
   current = key;
   scrollTo(0, restore);
   document.title = r.name === 'detail' && findContest(r.id) ? `${findContest(r.id).name} · Duesoon` : 'Duesoon — never miss a deadline';
 }
+function watchFeed(want = 0) {
+  appendFeed();
+  while (want > document.body.scrollHeight - innerHeight && feedAt < feed.length) appendFeed();
+  io?.disconnect();
+  const more = document.getElementById('more');
+  if (more) { io = new IntersectionObserver((e) => { if (e[0].isIntersecting) appendFeed(); }, { rootMargin: '800px' }); io.observe(more); }
+}
 function rerenderKeepFocus() {
   const id = document.activeElement?.id;
   const pos = document.activeElement?.selectionStart;
   render();
-  if (id) { const el = document.getElementById(id); el?.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch { /* not text */ } }
+  if (id) { const el = document.getElementById(id); el?.focus({ preventScroll: true }); try { if (pos != null) el.setSelectionRange(pos, pos); } catch { /* not text */ } }
 }
-let navs = 0;
-addEventListener('hashchange', () => { navs++; closeSheet(true); hideToast(); if (parseRoute().name !== 'review') S.review = null; render(); });
+// ---------- history ----------
+// Every entry carries its place (i) so we know what Back leads to. An open sheet is an entry too: Back closes it.
+let at = history.state?.i ?? 0;
+const trail = (() => { try { return JSON.parse(sessionStorage.getItem('duesoon-trail')) || []; } catch { return []; } })();
+const here = () => location.hash || '#/';
+function stamp() {
+  trail[at] = here(); trail.length = at + 1;
+  history.replaceState({ i: at }, '');
+  try { sessionStorage.setItem('duesoon-trail', JSON.stringify(trail)); } catch { /* private mode */ }
+}
+stamp();
+let afterMove = null; // runs once the next screen is drawn
+function moved() {
+  closeSheet(true); hideToast();
+  if (parseRoute().name !== 'review') S.review = null;
+  render();
+  const run = afterMove; afterMove = null; run?.();
+}
+addEventListener('hashchange', () => {
+  if (history.state?.i != null) at = history.state.i;
+  else { at++; stamp(); }
+  moved();
+});
+function go(hash) {
+  if (leaving) { queued = () => go(hash); return; }
+  if (sheetEntry) { sheetEntry = false; at++; history.replaceState({ i: at }, '', hash); stamp(); moved(); return; } // the sheet's entry becomes the new screen
+  location.hash = hash;
+}
+// Same place in history, other screen.
+function swap(hash, then) {
+  history.replaceState({ i: at }, '', hash); stamp(); moved(); then?.();
+}
+function back() { if (at > 0) history.back(); else swap('#/'); }
 let lastNarrow = innerWidth < 360;
-addEventListener('resize', () => { const n = innerWidth < 360; if (n !== lastNarrow) { lastNarrow = n; render(); } });
+addEventListener('resize', () => { const n = innerWidth < 360; if (n !== lastNarrow) { lastNarrow = n; rerenderKeepFocus(); } });
 
 // Update every visible mark of one contest (bookmarks, bells, switches) without re-rendering.
 function syncMarks(id) {
@@ -314,14 +462,23 @@ function hideToast() { document.getElementById('toast')?.classList.remove('show'
 
 // ---------- sheet ----------
 let sheetEl = null, dimEl = null, sheetReturn = null;
+let sheetEntry = false, leaving = false, queued = null;
+function pushSheetEntry() { history.pushState({ i: at, sheet: true }, ''); sheetEntry = true; }
+addEventListener('popstate', (e) => {
+  if (leaving) { leaving = false; if (sheetEl) pushSheetEntry(); const run = queued; queued = null; run?.(); return; }
+  if (sheetEntry && !e.state?.sheet) { sheetEntry = false; pendingAfter = null; closeSheet(); }
+});
 function openSheet(inner) {
-  closeSheet(true);
-  sheetReturn = document.activeElement;
+  if (sheetEl) { sheetEl.remove(); dimEl.remove(); } else {
+    sheetReturn = document.activeElement;
+    if (!leaving) pushSheetEntry();
+  }
+  $app.inert = true;
   dimEl = document.createElement('div'); dimEl.className = 'dim';
   sheetEl = document.createElement('div'); sheetEl.className = 'sheet'; sheetEl.setAttribute('role', 'dialog'); sheetEl.setAttribute('aria-modal', 'true');
   sheetEl.innerHTML = `<div class="grab" aria-hidden="true"></div>${inner}`;
   document.body.append(dimEl, sheetEl);
-  dimEl.onclick = () => closeSheet();
+  dimEl.onclick = () => { pendingAfter = null; closeSheet(); };
   requestAnimationFrame(() => { dimEl.classList.add('open'); sheetEl.classList.add('open'); sheetEl.querySelector('.btn')?.focus({ preventScroll: true }); });
   let y0 = null, dy = 0;
   sheetEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a')) return; y0 = e.clientY; dy = 0; sheetEl.style.transition = 'none'; sheetEl.setPointerCapture(e.pointerId); });
@@ -334,12 +491,22 @@ function closeSheet(instant) {
   if (!sheetEl) return;
   const s = sheetEl, d = dimEl;
   sheetEl = dimEl = null;
+  $app.inert = false;
+  if (sheetEntry) { sheetEntry = false; leaving = true; history.back(); }
   if (instant) { s.remove(); d.remove(); return; }
   s.classList.remove('open'); d.classList.remove('open');
   setTimeout(() => { s.remove(); d.remove(); }, 230);
   sheetReturn?.focus?.({ preventScroll: true });
 }
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetEl) closeSheet(); });
+addEventListener('keydown', (e) => {
+  if (!sheetEl) return;
+  if (e.key === 'Escape') { pendingAfter = null; closeSheet(); }
+  if (e.key === 'Tab') { // stay inside the sheet
+    const all = [...sheetEl.querySelectorAll('button,a')], k = all.indexOf(document.activeElement);
+    e.preventDefault();
+    all[(k + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+  }
+});
 
 // The page footer sits under hundreds of rows, so the sheets carry the same link.
 const SHEET_ABOUT = '<a class="not" href="#/about" data-act="sheet-about">About · Privacy</a>';
@@ -366,19 +533,18 @@ async function signIn() {
     S.user = r.user;
     S.state = { saved: r.state.saved || {}, reminders: r.state.reminders || {}, unlimited: !!r.state.unlimited };
     localStorage.setItem(LS.signed, '1');
-    closeSheet(true);
-    // Forms keep what the person is typing: only swap the top bar there.
-    if (['post', 'review'].includes(parseRoute().name) && $app.querySelector('.top')) {
-      const tmp = document.createElement('div'); tmp.innerHTML = topBar();
-      if (parseRoute().name === 'post') $app.querySelector('.top').replaceWith(tmp.firstElementChild);
-    } else render();
-    // Reviews marked "you" depend on who is signed in.
-    S.reviews = {};
-    if (parseRoute().name === 'detail') loadReviews(parseRoute().id);
+    S.signing = false;
+    // Reviews marked "you" and my stars depend on who is signed in.
+    S.reviews = {}; S.past.at = 0; S.past.loading = false;
+    if (S.review && !S.review.dirty) S.review = null;
+    rerenderKeepFocus(); // forms draw from state, so nothing typed is lost
     const after = pendingAfter; pendingAfter = null;
-    after?.();
+    after?.(); // may move to another screen, which takes the sheet with it
+    closeSheet(true);
     remindNow();
+    flow.resume(S.user.uid, onPaid);
   } catch (e) {
+    if (S.signing) { S.signing = false; if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
     if (btn) { btn.textContent = 'Sign in with Pi'; btn.removeAttribute('aria-disabled'); }
     if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
     toast(e.code === 'pi_not_configured' ? 'Sign-in is not set up yet. Try again soon.' : "Couldn't sign in. Try again.");
@@ -387,20 +553,21 @@ async function signIn() {
 function signOut() {
   S.user = null; S.state = { saved: {}, reminders: {}, unlimited: false }; api.setToken('');
   localStorage.removeItem(LS.signed);
-  location.hash = '#/';
-  render();
+  S.reviews = {}; S.past.at = 0; S.past.loading = false; S.past.summaries = null; S.unsaved = {};
+  go('#/');
 }
 function remindNow() {
   const due = D.dueReminders(S.state, Object.values(S.state.saved), now(), tz());
   if (!due.length) return;
   const c = due.sort((a, b) => D.deadlineMs(a) - D.deadlineMs(b))[0];
   const n = D.daysLeft(c, now(), tz());
-  toast(`${c.name}: ${D.leftText(n).toLowerCase()}`, { label: 'Open', run: () => { location.hash = '#/c/' + encodeURIComponent(c.id); } });
+  toast(`${c.name}: ${D.leftText(n).toLowerCase()}`, { label: 'Open', run: () => go('#/c/' + encodeURIComponent(c.id)) });
 }
 
 // ---------- saving (screen first, save behind, revert only that change) ----------
 function commit(ops, failText = "Couldn't save. Try again.") {
   const prev = S.state;
+  for (const op of ops) if (op.type === 'unsave' && prev.saved[op.id]) S.unsaved[op.id] = prev.saved[op.id];
   for (const op of ops) S.state = D.applyOp(S.state, op);
   const inverses = ops.map((op, i) => D.inverseOp(ops.slice(0, i).reduce(D.applyOp, prev), op)).reverse();
   ops.forEach((op) => syncMarks(op.id));
@@ -430,7 +597,7 @@ function toggleRemind(c) {
   if (!S.state.reminders[c.id] && !D.canRemind(c, now(), tz())) return toast(D.isClosed(c, now()) ? 'This one is closed.' : D.TOO_LATE_TEXT);
   requireSignIn('remind', () => {
     if (S.state.reminders[c.id]) return commit([{ type: 'remind', id: c.id, days: 0 }]);
-    if (!D.canTurnOnReminder(S.state, now(), tz())) return toast(`${D.FREE_REMINDERS} free reminders used.`, { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
+    if (!D.canTurnOnReminder(S.state, now(), tz())) return toast(`${D.FREE_REMINDERS} free reminders used.`, !unlocking() && { label: `All for ${D.PRICE_REMINDERS} Pi`, run: unlockReminders });
     const days = D.defaultReminderDays(D.daysLeft(c, now(), tz()));
     const ops = isSaved(c.id) ? [] : [{ type: 'save', id: c.id, snap: D.snapOf(c) }];
     ops.push({ type: 'remind', id: c.id, days });
@@ -440,48 +607,65 @@ function toggleRemind(c) {
 }
 
 // ---------- payments ----------
-function pay(metadata, amount, memo, on) {
-  const cb = {
-    onReadyForServerApproval: (id) => { api.approve(id).catch((e) => on.fail(e)); },
-    onReadyForServerCompletion: (id, txid) => { on.confirming?.(); api.complete(id, txid).then(on.done).catch((e) => on.fail(e)); },
-    onCancel: () => on.cancel(),
-    onError: (e) => on.fail(e),
-  };
-  pi.createPayment(S.config.sandbox, { amount, memo, metadata }, cb).catch((e) => on.fail(e));
-}
+const flow = createPayments({
+  create: (data, cb) => pi.createPayment(S.config.sandbox, data, cb),
+  approve: (id) => api.approve(id),
+  complete: (id, txid) => api.complete(id, txid),
+  box: { read: () => readLS(LS.paid, []), write: (v) => localStorage.setItem(LS.paid, JSON.stringify(v)) },
+  wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now,
+});
+const unlocking = () => !!S.user && !S.state.unlimited && flow.pending('reminders', S.user.uid);
+const showPay = (view) => { S.pay = view; if (parseRoute().name === 'post') render(); };
+// From the moment the Pi is sent: also used for payments finished on a later visit.
+const onPaid = {
+  confirming(p) {
+    if (p.type !== 'listing') return;
+    S.draft = { title: '', url: '', deadline: '', kind: '', prize: '' }; S.touched = {}; // the details travel with the payment
+    showPay({ view: 'confirming', id: p.id });
+  },
+  queued(p) {
+    if (p.type === 'listing') { if (S.pay?.id === p.id) showPay({ view: 'queued', id: p.id, txid: p.txid }); return; }
+    toast('We got your payment. Reminders will unlock within 10 minutes.');
+    if (parseRoute().name === 'saved') render();
+  },
+  done(r, p) {
+    if (S.incomplete?.identifier === p.id) S.incomplete = null;
+    if (p.type === 'reminders') {
+      S.state = { ...S.state, unlimited: true };
+      toast('Reminders unlocked for every saved contest');
+      if (['saved', 'explore'].includes(parseRoute().name)) render();
+      return;
+    }
+    S.listings = { at: now(), items: [r.listing, ...S.listings.items.filter((x) => x.id !== r.listing.id)] };
+    localStorage.setItem(LS.listings, JSON.stringify(S.listings));
+    if (S.pay?.id === p.id) showPay({ view: 'done', id: p.id, listing: r.listing, txid: r.txid });
+    if (parseRoute().name !== 'post') toast('Your listing is live.', { label: 'Open', run: () => go('#/c/' + encodeURIComponent(r.listing.id)) });
+  },
+};
 function publish() {
+  if (flow.busy()) return;
   const v = D.validatePost(draftForCheck(), now());
-  if (!v.ok) { S.touched = { title: 1, url: 1, deadline: 1, kind: 1, prize: 1 }; rerenderKeepFocus(); document.querySelector('.hint')?.previousElementSibling?.focus?.(); return; }
+  if (!v.ok) { S.touched = { title: 1, url: 1, deadline: 1, kind: 1, prize: 1 }; syncPost(); goToFirstHint(); return; }
   requireSignIn('post', () => {
     if (!pi.canSignIn()) return outsideSheet();
-    const btn = $app.querySelector('[data-act=pay]');
-    if (btn) { btn.setAttribute('aria-disabled', 'true'); btn.textContent = 'Opening Pi wallet…'; }
-    pay({ type: 'listing', draft: draftForCheck() }, D.PRICE_LISTING, `Duesoon listing: ${S.draft.title}`.slice(0, 100), {
-      confirming: () => { S.pay = { view: 'confirming' }; render(); },
-      done: (r) => {
-        if (r.queued) S.pay = { view: 'queued', txid: r.txid };
-        else {
-          S.pay = { view: 'done', listing: r.listing, txid: r.txid };
-          S.listings = { at: now(), items: [r.listing, ...S.listings.items.filter((x) => x.id !== r.listing.id)] };
-          localStorage.setItem(LS.listings, JSON.stringify(S.listings));
-          S.draft = { title: '', url: '', deadline: '', kind: '', prize: '' }; S.touched = {};
-        }
-        render();
-      },
-      cancel: () => { S.pay = { view: 'cancelled' }; render(); },
-      fail: () => { S.pay = { view: 'failed' }; render(); },
+    flow.start({ type: 'listing', uid: S.user.uid, data: { amount: D.PRICE_LISTING, memo: `Duesoon listing: ${S.draft.title}`.slice(0, 100), metadata: { type: 'listing', draft: draftForCheck() } } }, {
+      ...onPaid,
+      cancel: () => showPay({ view: 'cancelled' }),
+      fail: () => showPay({ view: 'failed' }),
     });
+    syncPost();
   });
 }
 function unlockReminders() {
   requireSignIn('remind', () => {
     if (!pi.canSignIn()) return outsideSheet();
-    toast('Opening Pi wallet…');
-    pay({ type: 'reminders' }, D.PRICE_REMINDERS, 'Duesoon: unlimited reminders', {
-      done: () => { S.state = { ...S.state, unlimited: true }; toast('Reminders unlocked for every saved contest'); render(); },
+    const started = flow.start({ type: 'reminders', uid: S.user.uid, data: { amount: D.PRICE_REMINDERS, memo: 'Duesoon: unlimited reminders', metadata: { type: 'reminders' } } }, {
+      ...onPaid,
       cancel: () => toast('Payment cancelled. Nothing was charged.'),
       fail: () => toast("Payment didn't go through. Nothing was charged."),
     });
+    if (started) toast('Opening Pi wallet…');
   });
 }
 async function finishIncomplete() {
@@ -498,31 +682,37 @@ async function finishIncomplete() {
 }
 
 // ---------- reviews ----------
-async function loadReviews(id) {
-  S.reviews[id] = { loading: true, list: [] };
-  try {
-    const r = await api.reviews(id);
-    S.reviews[id] = { list: r.reviews };
-  } catch { S.reviews[id] = { error: true, list: [] }; }
-  if (parseRoute().id === id) {
-    if (parseRoute().name === 'detail') { const y = scrollY; render(); scrollTo(0, y); }
-    if (parseRoute().name === 'review' && S.review && !S.review.stars) { S.review = initReview(id); render(); }
-  }
+function loadReviews(id) {
+  const who = S.user?.uid;
+  const ready = api.reviews(id).then((r) => ({ list: r.reviews }), () => ({ error: true, list: [] })).then((next) => {
+    if (who !== S.user?.uid) return; // signed in meanwhile: a newer load knows which one is mine
+    S.reviews[id] = next;
+    if (parseRoute().id === id) rerenderKeepFocus();
+  });
+  S.reviews[id] = { loading: true, list: [], ready };
 }
 async function postReview() {
   const f = S.review;
-  if (!f || f.sending || !D.validateReview(f).ok) return;
-  f.sending = true; render();
+  if (!f || f.sending) return;
+  if (!D.validateReview(f).ok) { f.tried = true; syncReview(); goToFirstHint(); return; }
+  if (!S.user) return requireSignIn('review', () => {
+    S.reviews[f.id]?.ready?.then(() => (S.reviews[f.id]?.list?.some((x) => x.mine) ? toast('You reviewed this before. Posting replaces it.') : postReview()));
+  });
+  if (!S.reviews[f.id]?.list || S.reviews[f.id].loading) return;
+  f.sending = true; syncReview();
   try {
     await api.postReview({ contestId: f.id, stars: f.stars, paid: f.paid, replied: f.replied, text: f.text });
     delete S.reviews[f.id];
-    S.review = null;
-    location.hash = '#/c/' + encodeURIComponent(f.id);
-    toast('Review posted');
+    if (S.past.summaries) S.past.summaries[f.id] = { ...S.past.summaries[f.id], mine: f.stars };
+    S.past.at = 0;
+    if (S.review !== f) { toast('Review posted'); return; } // already went somewhere else
+    // Leave the form out of history: Back from the contest leads to where the person came from.
+    const to = '#/c/' + encodeURIComponent(f.id);
+    if (at > 0 && trail[at - 1] === to) { afterMove = () => toast('Review posted'); history.back(); } else swap(to, () => toast('Review posted'));
   } catch (e) {
     f.sending = false;
     if (e.code === 'not_verified') f.blocked = true;
-    render();
+    if (S.review === f) { if (f.blocked) render(); else syncReview(); }
     if (!f.blocked) toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
   }
 }
@@ -533,37 +723,51 @@ document.addEventListener('click', (e) => {
   if (!t) return;
   if (t.dataset.nav) {
     const k = +t.dataset.nav;
-    if (!S.user && (k === 1 || k === 2)) { e.preventDefault(); requireSignIn(k === 1 ? 'saved' : 'post', () => { location.hash = k === 1 ? '#/saved' : '#/post'; }); return; }
+    if (!S.user && (k === 1 || k === 2)) { e.preventDefault(); requireSignIn(k === 1 ? 'saved' : 'post', () => go(k === 1 ? '#/saved' : '#/post')); return; }
+    if (k === 0 && parseRoute().name === 'reviews') { e.preventDefault(); S.q = ''; S.scroll.explore = 0; swap('#/'); return; }
     if (k === 2 && ['done', 'queued'].includes(S.pay?.view)) S.pay = null;
     return;
   }
   if (t.dataset.chip) {
     const k = t.dataset.chip, f = S.filter;
-    if (k === 'all') S.filter = { kind: 'all', big: false };
+    const past = parseRoute().name === 'reviews';
+    let to = past;
+    if (k === 'all') { S.filter = { kind: 'all', big: false }; to = false; }
+    else if (k === 'reviews') to = !past;
     else if (k === 'big') S.filter = { ...f, big: !f.big };
     else S.filter = { ...f, kind: f.kind === k ? 'all' : k };
-    S.scroll[current] = 0; render(); scrollTo(0, 0); return;
+    if (!to) S.q = '';
+    S.chipX = t.parentElement.scrollLeft;
+    S.scroll[to ? 'reviews' : 'explore'] = 0;
+    if (to !== past) swap(to ? '#/reviews' : '#/'); else render();
+    scrollTo(0, 0);
+    showChip(k);
+    return;
   }
-  if (t.dataset.star) { S.review.stars = +t.dataset.star; rerenderKeepFocus(); return; }
-  if (t.dataset.seg) { S.review[t.dataset.seg] = t.dataset.v; rerenderKeepFocus(); return; }
-  if (t.dataset.kind) { S.draft.kind = t.dataset.kind; S.touched.kind = 1; rerenderKeepFocus(); return; }
+  if (t.dataset.star) { S.review.stars = +t.dataset.star; S.review.dirty = true; syncReview(); return; }
+  if (t.dataset.seg) { S.review[t.dataset.seg] = t.dataset.v; S.review.dirty = true; syncReview(); return; }
+  if (t.dataset.kind) { S.draft.kind = t.dataset.kind; S.touched.kind = 1; syncPost(); return; }
   const act = t.dataset.act;
-  if (!act && t.dataset.go) { location.hash = t.dataset.go; return; }
+  if (!act && t.dataset.go) { go(t.dataset.go); return; }
   e.stopPropagation();
   const c = t.dataset.id ? findContest(t.dataset.id) : null;
   switch (act) {
     case 'save': if (c) toggleSave(c); break;
     case 'remind': if (c) toggleRemind(c); break;
     case 'signin': requireSignIn('signin', null); break;
+    case 'signin-saved': requireSignIn('saved', null); break;
     case 'do-signin': signIn(); break;
     case 'close-sheet': pendingAfter = null; closeSheet(); break;
-    case 'sheet-about': pendingAfter = null; closeSheet(true); break; // the link itself navigates
+    case 'sheet-about': e.preventDefault(); pendingAfter = null; go('#/about'); break;
     case 'copy-link': navigator.clipboard?.writeText(location.origin + '/').then(() => { closeSheet(); toast('Link copied'); }, () => toast(location.origin)); break;
-    case 'back': if (navs > 0) history.back(); else location.hash = '#/'; break;
+    case 'back': back(); break;
+    case 'view-listing': { const id = S.pay.listing.id; S.pay = null; swap('#/c/' + encodeURIComponent(id)); break; } // Back skips the receipt
     case 'open': pi.openUrl(t.dataset.url); break;
-    case 'write': requireSignIn('review', () => { location.hash = '#/review/' + encodeURIComponent(t.dataset.id); }); break;
+    case 'write': requireSignIn('review', () => go('#/review/' + encodeURIComponent(t.dataset.id))); break;
     case 'post-review': postReview(); break;
     case 'reload-reviews': loadReviews(t.dataset.id); render(); break;
+    case 'reload-past': S.past.error = false; loadPast(); drawPast(); break;
+    case 'clear-search': { S.q = ''; const el = document.getElementById('find'); el.value = ''; drawPast(); el.focus(); break; }
     case 'retry': loadListings(true); break;
     case 'clear': S.filter = { kind: 'all', big: false }; render(); break;
     case 'pay': publish(); break;
@@ -576,29 +780,39 @@ document.addEventListener('click', (e) => {
 });
 // Rows must open on tap, but not when a button inside was tapped (handled above with stopPropagation-like guard).
 document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-go][role=link]')) { e.preventDefault(); location.hash = e.target.dataset.go; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-go][role=link]')) { e.preventDefault(); go(e.target.dataset.go); }
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.dataset.f) {
     S.draft[t.dataset.f] = t.value;
-    const v = D.validatePost(draftForCheck(), now());
-    const btn = $app.querySelector('[data-act=pay]');
-    if (btn) btn.setAttribute('aria-disabled', String(!v.ok));
-    const pv = document.getElementById('preview');
-    if (pv) pv.innerHTML = previewRow(v.errors.title || v.errors.url || v.errors.deadline || v.errors.kind ? previewContest() : D.listingFromDraft(draftForCheck(), 'preview'));
-    const hint = document.getElementById('h-' + t.dataset.f);
-    if (hint && !v.errors[t.dataset.f]) hint.remove();
+    syncPost();
   }
+  if (t.id === 'find') { S.q = t.value; S.scroll.reviews = 0; drawPast(); }
   if (t.id === 'rt' && S.review) {
-    S.review.text = t.value;
+    S.review.text = t.value; S.review.dirty = true;
     document.getElementById('rc').textContent = `${t.value.length} / ${D.REVIEW_MAX}`;
   }
 });
+// A hint pushes the fields below it down, so it waits until the finger or mouse button is up and the click has landed.
+let pressing = false, hintsDue = false;
+const showDueHints = () => { if (hintsDue && !pressing) { hintsDue = false; syncPost(); } };
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { pressing = false; setTimeout(showDueHints, 50); }, true);
 document.addEventListener('focusout', (e) => {
-  const t = e.target;
-  if (t.dataset?.f && t.value !== undefined && !S.touched[t.dataset.f]) { S.touched[t.dataset.f] = 1; const v = D.validatePost(draftForCheck(), now()); if (v.errors[t.dataset.f]) setTimeout(rerenderKeepFocus, 0); }
+  const k = e.target.dataset?.f;
+  if (!k) return;
+  S.touched[k] = 1; hintsDue = true;
+  setTimeout(showDueHints, 50);
 });
+// Bring a chip fully into view after it was tapped at the edge.
+function showChip(k) {
+  const box = $app.querySelector('.chips'), el = box?.querySelector(`[data-chip="${k}"]`);
+  if (!el) return;
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.right > b.right - 16) box.scrollLeft += r.right - b.right + 16;
+  else if (r.left < b.left + 16) box.scrollLeft -= b.left + 16 - r.left;
+}
 
 // Swipe left on a saved row to remove (with Undo).
 let sw = null;
@@ -647,8 +861,9 @@ async function loadListings(manual) {
     if (manual) toast('Still offline');
   }
 }
+S.signing = localStorage.getItem(LS.signed) === '1' && pi.canSignIn();
 render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});
 loadListings();
-if (localStorage.getItem(LS.signed) === '1' && pi.canSignIn()) signIn();
+if (S.signing) signIn();
 window.__duesoon = { S, D };

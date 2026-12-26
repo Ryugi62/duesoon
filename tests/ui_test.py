@@ -6,7 +6,7 @@ Demo mode (?demo=1) runs the real server rules in the browser with a fake Pi wal
 import asyncio, sys, json, os
 from datetime import datetime, timedelta, timezone
 from playwright.async_api import async_playwright
-from sample import SAMPLE, add_contests
+from sample import SAMPLE_ID, add_contests
 
 BASE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'http://localhost:8817/'
 SHOTS = sys.argv[sys.argv.index('--shots') + 1] if '--shots' in sys.argv else 'tests/shots'
@@ -24,7 +24,7 @@ def check(ok, what):
 
 async def page_for(browser, w, h, theme, q='', extra=()):
     ctx = await browser.new_context(viewport={'width': w, 'height': h}, color_scheme='light' if theme == 'light' else 'dark')
-    await add_contests(ctx, SAMPLE, *extra)
+    await add_contests(ctx, *extra)
     pg = await ctx.new_page()
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -49,7 +49,7 @@ def due_in(days):
 async def designer_fixes(browser, eng, w, h, theme):
     """Section 8 of the design notes: about link in sheets, balanced text, toast button height, contests closing today."""
     tag = f'{eng} {w} {theme}'
-    today = [{**SAMPLE, 'id': f'today-{k}', 'name': f'Sample Closing Today {k}', 'due': due_in(0)} for k in (1, 2)]
+    today = [{'kind': 'hackathon', 'timeKnown': False, 'prizeUsd': 0, 'src': 'example.org', 'url': 'https://example.org/today', 'pi': False, 'id': f'today-{k}', 'name': f'Sample Closing Today {k}', 'due': due_in(0)} for k in (1, 2)]
     ctx, pg, errs = await page_for(browser, w, h, theme, extra=today)
     base = f'{BASE}?demo=1&theme={theme}'
     css = 'e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return {h: r.height, size: c.fontSize, color: c.color, wrap: c.textWrapStyle || c.textWrap, mid: (r.left + r.right) / 2, bottom: r.bottom} }'
@@ -111,7 +111,7 @@ async def designer_fixes(browser, eng, w, h, theme):
 
 
 async def closed_id(pg):
-    return SAMPLE['id']
+    return SAMPLE_ID
 
 
 async def ringing(pg):
@@ -179,7 +179,7 @@ async def screens(browser, eng, w, h, theme):
     await pg.click('#postrv')
     await pg.wait_for_selector('.rv', timeout=5000)
     await shot(pg, '04-detail-closed', eng, w, theme)
-    check('1 review' in await pg.inner_text('body'), f'{tag}: review shows')
+    check('3 reviews' in await pg.inner_text('body'), f'{tag}: review shows')
     # open contest detail
     oid = await pg.evaluate("window.DUESOON_DATA.contests.find(c => c.pi).id")
     await pg.goto(f'{BASE}?demo=1&theme={theme}#/c/{oid}')

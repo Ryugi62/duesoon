@@ -79,7 +79,7 @@ export function matches(c, f) {
 // Open contests sorted by deadline and grouped. Pi section keeps at most 2; overflow goes to its time section.
 export function buildSections(list, now, filter = {}, tz) {
   const open = list.filter((c) => !isClosed(c, now) && matches(c, filter))
-    .sort((a, b) => deadlineMs(a) - deadlineMs(b) || a.name.localeCompare(b.name));
+    .sort(bySoonest);
   const out = { pi: [], week: [], month: [], later: [] };
   for (const c of open) {
     let s = sectionOf(c, now, tz);
@@ -92,6 +92,30 @@ export function buildSections(list, now, filter = {}, tz) {
 export function emptyFilterText(f) {
   const what = f.kind === 'grant' ? 'grants' : f.kind === 'hackathon' ? 'hackathons' : 'contests';
   return `No ${what}${f.big ? ' over $10k' : ''} right now`;
+}
+
+// Soonest first; same deadline falls back to name and id so a row put back by Undo returns to its place.
+export const bySoonest = (a, b) => deadlineMs(a) - deadlineMs(b) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
+export const byLatest = (a, b) => deadlineMs(b) - deadlineMs(a) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1);
+
+// Past contests: reviewed ones by newest review, then the rest by closing date. summaries = null when unknown.
+export function pastSections(list, now, filter = {}, query = '', summaries = {}) {
+  const q = query.trim().toLowerCase();
+  const past = list.filter((c) => isClosed(c, now) && matches(c, filter) && (!q || `${c.name}\n${c.src || ''}`.toLowerCase().includes(q))).sort(byLatest);
+  if (!summaries) return past.length ? [{ key: 'closed', title: 'Closed', items: past }] : [];
+  const has = (c) => summaries[c.id]?.count > 0;
+  const reviewed = past.filter(has).sort((a, b) => summaries[b.id].last - summaries[a.id].last);
+  return [{ key: 'reviewed', title: 'Reviewed', items: reviewed }, { key: 'none', title: 'No reviews yet', items: past.filter((c) => !has(c)) }].filter((s) => s.items.length);
+}
+export function pastParts(c, sum, narrow) {
+  if (!sum?.count) return [closedText(c), narrow ? '' : c.src].filter(Boolean);
+  const parts = [`★ ${sum.avg.toFixed(1)}`, `${sum.count} review${sum.count > 1 ? 's' : ''}`];
+  if (!narrow && sum.decided) parts.push(`${sum.paid} of ${sum.decided} paid on time`);
+  return parts;
+}
+export function emptyPastText(f) {
+  const what = f.kind === 'grant' ? 'grants' : f.kind === 'hackathon' ? 'hackathons' : 'contests';
+  return `No past ${what}${f.big ? ' over $10k' : ''} yet`;
 }
 
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -142,6 +166,13 @@ export function validateReview(r) {
   if (!['yes', 'no', 'na'].includes(r.replied)) errors.replied = 'Pick one';
   if ((r.text || '').length > REVIEW_MAX) errors.text = `Up to ${REVIEW_MAX} characters`;
   return { ok: !Object.keys(errors).length, errors };
+}
+// What the review form still waits for, in screen order.
+export const REVIEW_FIELDS = [['stars', 'stars'], ['paid', 'prizes'], ['replied', 'replies']];
+export function reviewBarText(f) {
+  const { errors } = validateReview(f);
+  const left = REVIEW_FIELDS.filter(([k]) => errors[k]).map(([, word]) => word);
+  return left.length ? `Still needed: ${left.join(', ')}` : 'One review per verified Pioneer. You can edit it later.';
 }
 // Reviews only after the contest closes.
 export const canReview = (c, now) => isClosed(c, now);

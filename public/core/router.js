@@ -9,6 +9,7 @@ export async function route(deps, { method, path, token, body, query }) {
     if (method === 'GET' && p === 'me') return [200, await H.getState(deps, token)];
     if (method === 'PUT' && p === 'me') return [200, await H.putState(deps, token, body)];
     if (method === 'GET' && p === 'reviews') return [200, await H.getReviews(deps, String(query.c || ''), token)];
+    if (method === 'GET' && p === 'past') return [200, await H.getPast(deps, token)];
     if (method === 'POST' && p === 'reviews') return [200, await H.postReview(deps, token, body)];
     if (method === 'POST' && p === 'payments/approve') return [200, await H.approvePayment(deps, token, body?.paymentId)];
     if (method === 'POST' && p === 'payments/complete') {

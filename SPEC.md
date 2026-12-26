@@ -39,7 +39,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A6 Given 3 reminders on and not unlimited, when turning on a 4th, then the "All for 1 Pi" payment is offered and nothing turns on.
 - A13 Given 0 days left, a reminder cannot be turned on (the bell says "Closes today, too late for a reminder", Saved hides the switch), and a reminder whose day has come no longer counts toward the 3 free ones. The server counts in the viewer's timezone (`tz` in PUT me).
 - A14 About · Privacy is reachable from the sign-in sheet and the outside sheet; tapping it closes the sheet.
-- A15 Made-up reviews appear only on the made-up contest Sample Hack Day (tests, previews), never on a real contest.
+- A15 Made-up reviews appear only on the made-up contest Sample Hack Day, which exists only with `?demo=1`, never on a real contest or the real list.
 - A7 Given an open contest, the Write a review button is hidden. Given closed, signed in, it shows; Post review is disabled until stars are chosen.
 - A8 Given one review by a user for a contest, posting again replaces it (one per account).
 - A9 Given the post form with an empty field, the pay button is disabled and that field shows one hint line.
@@ -47,8 +47,15 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A11 Given contests API fails, then the list stays and a top banner "Offline. Showing list from …" with Retry.
 - A12 Given a filter with no result, then "No grants over $10k right now" and Clear filters.
 
+- A16 Given a payment is open, tapping pay or unlock again starts nothing: one payment per intent.
+- A17 Given the wallet has sent the Pi (there is a txid), the app never says "Nothing was charged" and never offers to pay again. It says "We got your payment", keeps telling the server for 10 minutes and again on the next visit, and shows the result when it lands.
+- A18 `#/reviews` (Reviews chip) lists past contests without sign-in: Reviewed (newest review first), then No reviews yet; search keeps focus; Back returns to the same search and place. If review numbers can't be read, one Closed section and Retry.
+- A19 Before stars, prizes and replies are all chosen, the line under Post review says what is missing; tapping the dimmed button goes to the first missing one. Same for the post form.
+- A20 My earlier review is filled in however I reach the form. Until it is known, there is no form and no posting.
+- A21 Back closes an open sheet first. After posting a review or viewing a new listing, Back skips the form and the receipt.
+
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).
 
 ## 6. Layers
-`public/domain.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `lib/handlers.js` (pure with deps) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.
+`public/core/domain.js`, `public/core/payments.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `lib/handlers.js` (pure with deps) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.
