@@ -260,6 +260,25 @@ async def run(b, eng):
                 if not back and start == '#/post': await shot(p, 'ten-reload-paid-post')
                 ck(not p.errs, f'{tag} errs {p.errs}'); await c.close()
 
+    async def t_paidearly():
+        # paid for a listing, server lost, reload: Post tells it before sign-in finishes, and when sign-in fails; another person never sees it
+        WATCH = "() => { window.__seen = []; new MutationObserver(() => { const s = (document.querySelector('.ctr h2')?.innerText || '') + '|' + !!document.querySelector('[data-act=pay]'); if (__seen.at(-1) !== s) __seen.push(s); }).observe(document, {childList: true, subtree: true}); }"
+        for case in ('ok', 'signin-fails', 'someone-else'):
+            c, p = await mk(b); await sign(p); await fill(p)
+            await p.evaluate("() => { const t = setInterval(() => { const m = window.__demoPayments || {}, k = Object.keys(m)[0]; if (m[k]?.transaction) { m[k] = undefined; clearInterval(t); } }, 5); }")
+            await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
+            if case == 'signin-fails': await c.add_init_script("window.__failMe = 1")
+            if case == 'someone-else': await p.evaluate("localStorage['duesoon-paid'] = JSON.stringify(JSON.parse(localStorage['duesoon-paid']).map((x) => ({...x, uid: 'other'})))")
+            await c.add_init_script(f'({WATCH})()'); await p.reload(); await p.wait_for_timeout(2500)
+            seen = await p.evaluate('__seen'); shown = await p.locator('text=We got your payment').count(); pay = await p.locator('[data-act=pay]').count()
+            if case == 'someone-else': ck(not shown and pay == 1, f'paidearly {case}: own empty form {seen}')
+            else: ck(shown == 1 and not any(x.endswith('true') for x in seen), f'paidearly {case}: told from the first paint, no pay button {seen}')
+            ck(not p.errs, f'paidearly {case} errs {p.errs}')
+            if case == 'signin-fails':
+                await shot(p, 'paid-signin-fails'); await p.evaluate("history.replaceState(null, '', '#/')"); await p.reload(); await p.wait_for_timeout(1200)
+                t = await p.evaluate("document.querySelector('#toast.show')?.innerText || ''"); ck('We got your payment' in t, f'paidearly Explore, sign-in fails: {t!r}')
+            await c.close()
+
     for n, f in list(locals().items()):
         if n.startswith('t_') and (not ONLY or n[2:] in ONLY.split(',')):
             try: await f()

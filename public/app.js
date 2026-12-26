@@ -534,14 +534,13 @@ async function signIn() {
     const r = await api.me();
     S.user = r.user;
     S.state = { saved: r.state.saved || {}, reminders: r.state.reminders || {}, unlimited: !!r.state.unlimited };
-    localStorage.setItem(LS.signed, '1');
+    localStorage.setItem(LS.signed, S.user.uid);
     S.signing = false; markSigning();
     // Reviews marked "you" and my stars depend on who is signed in.
     S.reviews = {}; S.past.at = 0; S.past.loading = false;
     if (S.review && !S.review.dirty) S.review = null;
     // A listing paid on an earlier visit and not yet saved by the server: Post shows that, not an empty form.
-    const left = flow.waiting('listing', S.user.uid);
-    if (left && !S.pay) S.pay = { view: 'queued', id: left.id, txid: left.txid };
+    if (!S.pay || S.pay.view === 'queued') S.pay = paidEarlier(S.user.uid);
     rerenderKeepFocus(); // forms draw from state, so nothing typed is lost
     const after = pendingAfter; pendingAfter = null;
     after?.(); // may move to another screen, which takes the sheet with it
@@ -549,9 +548,11 @@ async function signIn() {
     remindNow();
     flow.resume(S.user.uid, onPaid);
   } catch (e) {
+    const paid = S.signing && paidEarlier(localStorage.getItem(LS.signed)); // money news comes before a failed sign-in
     if (S.signing) { S.signing = false; markSigning(); if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
     if (btn) { btn.textContent = 'Sign in with Pi'; btn.removeAttribute('aria-disabled'); }
     if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
+    if (paid) { if (parseRoute().name !== 'post') toast(LISTING_PAID, null, MONEY_MS); return; }
     toast(e.code === 'pi_not_configured' ? 'Sign-in is not set up yet. Try again soon.' : "Couldn't sign in. Try again.");
   }
 }
@@ -621,9 +622,14 @@ const flow = createPayments({
   now,
 });
 const MONEY_MS = 5000; // money news stays longer than the usual 3 s
+const LISTING_PAID = 'We got your payment. Your listing will appear within 10 minutes.';
 const STILL_UNLOCKING = 'Your payment is in. Reminders are still unlocking.';
 const usedUpText = () => (unlocking() ? STILL_UNLOCKING : `${D.FREE_REMINDERS} free reminders used.`);
 const unlocking = () => !!S.user && !S.state.unlimited && flow.pending('reminders', S.user.uid);
+const paidEarlier = (uid) => {
+  const p = flow.waiting('listing', uid);
+  return p && { view: 'queued', id: p.id, txid: p.txid };
+};
 const showPay = (view) => { S.pay = view; if (parseRoute().name === 'post') render(); };
 // From the moment the Pi is sent: also used for payments finished on a later visit.
 const onPaid = {
@@ -635,7 +641,7 @@ const onPaid = {
   queued(p) {
     if (p.type === 'listing') {
       if (!S.pay || S.pay.id === p.id) showPay({ view: 'queued', id: p.id, txid: p.txid });
-      if (parseRoute().name !== 'post') toast('We got your payment. Your listing will appear within 10 minutes.', null, MONEY_MS);
+      if (parseRoute().name !== 'post') toast(LISTING_PAID, null, MONEY_MS);
       return;
     }
     toast('We got your payment. Reminders will unlock within 10 minutes.', null, MONEY_MS);
@@ -887,7 +893,8 @@ async function loadListings(manual) {
     if (manual) toast('Still offline');
   }
 }
-S.signing = localStorage.getItem(LS.signed) === '1' && pi.canSignIn();
+S.signing = !!localStorage.getItem(LS.signed) && pi.canSignIn();
+S.pay = S.signing ? paidEarlier(localStorage.getItem(LS.signed)) : null; // told from the first paint, even if sign-in then fails
 markSigning();
 render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});
