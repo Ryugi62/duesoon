@@ -1,0 +1,51 @@
+# Duesoon — SPEC
+
+## 0. Purpose
+Hackathons and grants worldwide, soonest deadline first, for Pioneers. Built for the Pi Next hackathon.
+Sign in with Pi to save contests and get deadline reminders. Hosts pay 1 Pi to list a contest.
+Only signed-in Pi accounts can review a closed contest, one review per account per contest.
+
+## 1. Success (numbers)
+- First paint never blank: the list renders from bundled data before any network call (0 requests needed).
+- Tap on save / reminder changes the screen within 100 ms; failed save reverts only that change and shows one toast.
+- 15 design screens match `정한모양/시안.html` at 390, 320 and 520 wide, dark and light.
+- No private ledger field (note, why, gate, …) in the bundle: only id, name, kind, due, prize, url, source label.
+
+## 2. Non-goals
+- No app-to-user payments (no app wallet seed). Only user-to-app (1 Pi listing, 1 Pi unlimited reminders).
+- No push notifications outside the app in v1; reminders show when the app opens.
+- No two-column desktop layout (PiNet gives us 520 px).
+
+## 3. Glossary (domain words = code names)
+| word | meaning | code |
+|---|---|---|
+| contest | one hackathon/grant/contest | `Contest {id,name,kind,due,timeKnown,prizeUsd,prizeText,src,url,pi,host}` |
+| deadline | instant the contest closes; date-only = 23:59 GMT+9 | `deadlineMs(c)` |
+| days left | local calendar days from today to deadline | `daysLeft(c, now)` |
+| hot | 0–3 days left | `isHot` |
+| section | pi / week (≤7) / month (≤30) / later | `sectionOf` |
+| saved | contests a user bookmarked (snapshot kept) | `state.saved` |
+| reminder | days before deadline to remind (1 or 3) | `state.reminders[id]` |
+| free reminders | 3, unlimited after paying 1 Pi | `FREE_REMINDERS`, `state.unlimited` |
+| listing | contest posted by a host after payment | `host: true` |
+| review | stars 1–5, paid yes/no/na, replied yes/no/na, text ≤500 | `Review` |
+
+## 4. Acceptance (Given/When/Then)
+- A1 Given bundled data, when the app opens offline, then the list shows sections Built for Pi apps (≤2), Closing this week, This month, Later, closed ones hidden.
+- A2 Given 0–3 days left, then the left text uses hot color; 0 → "Closes today", 1 → "1 day left".
+- A3 Given no prize, the subline has no prize part. Given width < 360, the subline drops the source.
+- A4 Given signed out, when tapping save/reminder/review/post, then the sign-in sheet opens; after sign-in the tapped save turns on.
+- A5 Given outside Pi Browser (and not sandbox iframe), when tapping Sign in, then "Sign in works in Pi Browser" sheet with Copy link.
+- A6 Given 3 reminders on and not unlimited, when turning on a 4th, then the "All for 1 Pi" payment is offered and nothing turns on.
+- A7 Given an open contest, the Write a review button is hidden. Given closed, signed in, it shows; Post review is disabled until stars are chosen.
+- A8 Given one review by a user for a contest, posting again replaces it (one per account).
+- A9 Given the post form with an empty field, the pay button is disabled and that field shows one hint line.
+- A10 Payment: approve only if amount and user match; complete publishes the listing from payment metadata; cancel keeps the form.
+- A11 Given contests API fails, then the list stays and a top banner "Offline. Showing list from …" with Retry.
+- A12 Given a filter with no result, then "No grants over $10k right now" and Clear filters.
+
+## 5. UI acceptance
+Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).
+
+## 6. Layers
+`public/domain.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `lib/handlers.js` (pure with deps) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.

@@ -1,0 +1,140 @@
+// Outside world: Pi SDK (real or demo) and the API (HTTP or in-browser demo).
+import { route } from './core/router.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const params = new URLSearchParams(location.search);
+export const DEMO = params.get('demo') === '1';
+
+// ---------- Pi SDK ----------
+function loadSdk() {
+  if (window.Pi) return Promise.resolve(window.Pi);
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://sdk.minepi.com/pi-sdk.js';
+    s.onload = () => (window.Pi ? res(window.Pi) : rej(new Error('no_sdk')));
+    s.onerror = () => rej(new Error('no_sdk'));
+    document.head.appendChild(s);
+  });
+}
+const timeout = (p, ms) => Promise.race([p, wait(ms).then(() => { throw new Error('timeout'); })]);
+
+export function realPi() {
+  let inited = null;
+  const inPiBrowser = /PiBrowser/i.test(navigator.userAgent);
+  const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+  async function sdk(sandbox) {
+    const Pi = await loadSdk();
+    if (!inited) { Pi.init({ version: '2.0', sandbox: !!sandbox }); inited = true; }
+    return Pi;
+  }
+  return {
+    // Pi Browser, or framed by Pi (sandbox / PiNet). Plain browsers get the "open in Pi Browser" sheet.
+    canSignIn: () => inPiBrowser || framed,
+    async authenticate(sandbox, onIncomplete) {
+      const Pi = await sdk(sandbox);
+      return timeout(Pi.authenticate(['username', 'payments'], onIncomplete), 15000);
+    },
+    async createPayment(sandbox, data, cb) { (await sdk(sandbox)).createPayment(data, cb); },
+    openUrl(url) {
+      if (window.Pi && window.Pi.openUrlInSystemBrowser && inPiBrowser) window.Pi.openUrlInSystemBrowser(url).catch(() => window.open(url, '_blank', 'noopener'));
+      else window.open(url, '_blank', 'noopener');
+    },
+  };
+}
+
+// Demo Pi: same callbacks, no wallet. ?demo=1 [&pay=cancel|fail] [&outside=1] [&user=name]
+export function demoPi() {
+  let n = 0;
+  return {
+    canSignIn: () => params.get('outside') !== '1',
+    async authenticate(_s, onIncomplete) {
+      await wait(350);
+      const username = params.get('user') || 'kim_tae';
+      if (params.get('incomplete') === '1') onIncomplete({ identifier: 'demo-old', transaction: { txid: 'demo0000old0000tx' } });
+      return { accessToken: 'demo:' + username, user: { uid: 'demo-' + username, username } };
+    },
+    async createPayment(_s, data, cb) {
+      const id = `demo-${Date.now().toString(36)}-${++n}`;
+      window.__demoPayments ||= {};
+      window.__demoPayments[id] = { identifier: id, user_uid: 'demo-' + (params.get('user') || 'kim_tae'), amount: data.amount, memo: data.memo, metadata: data.metadata, status: {}, transaction: null };
+      await wait(400);
+      if (params.get('pay') === 'cancel') return cb.onCancel(id);
+      if (params.get('pay') === 'fail') return cb.onError(new Error('demo error'), { identifier: id });
+      cb.onReadyForServerApproval(id);
+      await wait(900);
+      const tx = '7f3a' + Math.random().toString(16).slice(2, 14) + 'c91e';
+      window.__demoPayments[id].transaction = { txid: tx };
+      cb.onReadyForServerCompletion(id, tx);
+    },
+    openUrl(url) { window.open(url, '_blank', 'noopener'); },
+  };
+}
+
+// ---------- API ----------
+async function asJson(r) {
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok && r.status !== 202) throw Object.assign(new Error(j.error || 'http_' + r.status), { status: r.status, code: j.error });
+  return { status: r.status, ...j };
+}
+export function httpApi() {
+  let token = '';
+  const h = () => ({ 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) });
+  const get = (p) => fetch('/api/' + p, { headers: h(), cache: 'no-store' }).then(asJson);
+  const send = (m, p, b) => fetch('/api/' + p, { method: m, headers: h(), body: JSON.stringify(b) }).then(asJson);
+  return {
+    setToken(t) { token = t; },
+    config: () => get('config'),
+    listings: () => get('listings'),
+    me: () => get('me'),
+    putState: (state, seq) => send('PUT', 'me', { state, seq }),
+    reviews: (c) => get('reviews?c=' + encodeURIComponent(c)),
+    postReview: (b) => send('POST', 'reviews', b),
+    approve: (paymentId) => send('POST', 'payments/approve', { paymentId }),
+    complete: (paymentId, txid) => send('POST', 'payments/complete', { paymentId, txid }),
+  };
+}
+
+// Demo API runs the same server router in the browser, stored in localStorage.
+// ?kyc=0 makes the server refuse reviews as not verified, ?fail=save makes saving fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
+export function demoApi(contests) {
+  const KEY = 'duesoon-demo-store';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const db = load();
+  const persist = () => localStorage.setItem(KEY, JSON.stringify(db));
+  const store = {
+    async get(k) { return k in db ? structuredClone(db[k]) : null; },
+    async put(k, v) { db[k] = structuredClone(v); persist(); },
+    async list(prefix) { return Object.keys(db).filter((k) => k.startsWith(prefix)).map((k) => structuredClone(db[k])); },
+  };
+  const pi = {
+    async me(t) { const m = /^demo:(.+)$/.exec(t || ''); return m ? { uid: 'demo-' + m[1], username: m[1], verified: params.get('kyc') !== '0' } : null; },
+    async getPayment(id) {
+      if (id === 'demo-old') return { identifier: id, user_uid: 'demo-' + (params.get('user') || 'kim_tae'), amount: 1, metadata: { type: 'reminders' }, status: { developer_approved: true }, transaction: { txid: 'demo0000old0000tx' } };
+      return structuredClone(window.__demoPayments?.[id]);
+    },
+    async approve(id) { window.__demoPayments[id].status.developer_approved = true; },
+    async complete(id) { await wait(900); if (window.__demoPayments?.[id]) window.__demoPayments[id].status.developer_completed = true; },
+  };
+  const deps = { pi, store, contests, now: () => Date.now(), sandbox: true, piReady: true };
+  let token = '';
+  const slow = +(params.get('slow') || 250);
+  async function call(method, path, body = {}, query = {}) {
+    await wait(slow);
+    if (params.get('offline') === '1' && path === 'listings') throw Object.assign(new Error('offline'), { status: 0 });
+    if (params.get('fail') === 'save' && method === 'PUT') throw Object.assign(new Error('server_error'), { status: 500 });
+    const [status, json] = await route(deps, { method, path, token, body, query });
+    if (status >= 400) throw Object.assign(new Error(json.error), { status, code: json.error });
+    return { status, ...json };
+  }
+  return {
+    setToken(t) { token = t; },
+    config: () => call('GET', 'config'),
+    listings: () => call('GET', 'listings'),
+    me: () => call('GET', 'me'),
+    putState: (state, seq) => call('PUT', 'me', { state, seq }),
+    reviews: (c) => call('GET', 'reviews', {}, { c }),
+    postReview: (b) => call('POST', 'reviews', b),
+    approve: (paymentId) => call('POST', 'payments/approve', { paymentId }),
+    complete: (paymentId, txid) => call('POST', 'payments/complete', { paymentId, txid }),
+  };
+}

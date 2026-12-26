@@ -1,0 +1,122 @@
+// Server use cases. Pure apart from injected deps: { pi, store, contests, now }.
+import * as D from './domain.js';
+
+export class HttpError extends Error {
+  constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
+}
+
+const PRICES = { listing: D.PRICE_LISTING, reminders: D.PRICE_REMINDERS };
+
+async function me(deps, token) {
+  if (!token) throw new HttpError(401, 'signin_required');
+  const u = await deps.pi.me(token).catch(() => null);
+  if (!u || !u.uid) throw new HttpError(401, 'signin_required');
+  return u;
+}
+
+function cleanState(input, prev) {
+  const saved = {};
+  for (const [id, snap] of Object.entries(input?.saved || {}).slice(0, 500)) {
+    if (typeof id !== 'string' || id.length > 80 || !snap) continue;
+    const s = D.snapOf({ ...snap, id });
+    if (typeof s.name !== 'string' || s.name.length > 200 || !/^https?:\/\//.test(s.url || '')) continue;
+    saved[id] = s;
+  }
+  const reminders = {};
+  for (const [id, days] of Object.entries(input?.reminders || {})) if (saved[id] && [1, 3].includes(days)) reminders[id] = days;
+  return { saved, reminders, unlimited: !!prev.unlimited, updated: 0 };
+}
+
+export async function getState(deps, token) {
+  const u = await me(deps, token);
+  const state = (await deps.store.get(`state/${u.uid}.json`)) || { saved: {}, reminders: {}, unlimited: false };
+  return { user: { uid: u.uid, username: u.username }, state };
+}
+
+export async function putState(deps, token, body) {
+  const u = await me(deps, token);
+  const prev = (await deps.store.get(`state/${u.uid}.json`)) || {};
+  const next = cleanState(body?.state, prev);
+  if (!next.unlimited && D.remindersOn(next) > D.FREE_REMINDERS) throw new HttpError(402, 'reminders_need_unlock');
+  next.updated = deps.now();
+  await deps.store.put(`state/${u.uid}.json`, next);
+  return { state: next, seq: body?.seq ?? null };
+}
+
+export async function listListings(deps) {
+  const all = await deps.store.list('listings/');
+  return { listings: all.filter((l) => l && !D.isClosed(l, deps.now())) };
+}
+
+async function findContest(deps, id) {
+  const c = deps.contests.find((x) => x.id === id);
+  if (c) return c;
+  if (/^h-[\w-]{1,80}$/.test(id)) return deps.store.get(`listings/${id}.json`);
+  return null;
+}
+
+export async function getReviews(deps, cid, token) {
+  let uid = null;
+  if (token) uid = (await deps.pi.me(token).catch(() => null))?.uid || null;
+  const all = (await deps.store.list(`reviews/${cid}/`)).filter(Boolean).sort((a, b) => b.at - a.at);
+  return { reviews: all.map(({ uid: u, username, ...r }) => ({ ...r, mine: !!uid && u === uid })) };
+}
+
+export async function postReview(deps, token, body) {
+  const u = await me(deps, token);
+  if (u.verified === false) throw new HttpError(403, 'not_verified');
+  const c = await findContest(deps, body?.contestId);
+  if (!c) throw new HttpError(404, 'no_contest');
+  if (!D.canReview(c, deps.now())) throw new HttpError(409, 'still_open');
+  const r = { stars: body.stars, paid: body.paid, replied: body.replied, text: (body.text || '').trim() };
+  const v = D.validateReview(r);
+  if (!v.ok) throw new HttpError(400, 'invalid', JSON.stringify(v.errors));
+  const review = { ...r, uid: u.uid, at: deps.now() };
+  await deps.store.put(`reviews/${c.id}/${u.uid}.json`, review); // one file per account = one review each
+  return { ok: true };
+}
+
+function checkMetadata(meta, now) {
+  if (!meta || !PRICES[meta.type]) throw new HttpError(400, 'bad_metadata');
+  if (meta.type === 'listing') {
+    const v = D.validatePost(meta.draft || {}, now);
+    if (!v.ok) throw new HttpError(400, 'bad_listing', JSON.stringify(v.errors));
+  }
+}
+
+export async function approvePayment(deps, token, paymentId) {
+  const u = await me(deps, token);
+  const p = await deps.pi.getPayment(paymentId);
+  if (p.user_uid !== u.uid) throw new HttpError(403, 'not_your_payment');
+  checkMetadata(p.metadata, deps.now());
+  if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
+  if (p.status?.cancelled || p.status?.user_cancelled) throw new HttpError(409, 'cancelled');
+  if (!p.status?.developer_approved) await deps.pi.approve(paymentId);
+  return { ok: true };
+}
+
+export async function completePayment(deps, token, paymentId, txid) {
+  const u = await me(deps, token);
+  const p = await deps.pi.getPayment(paymentId);
+  if (p.user_uid !== u.uid) throw new HttpError(403, 'not_your_payment');
+  const tx = txid || p.transaction?.txid;
+  if (!tx) throw new HttpError(409, 'no_transaction');
+  checkMetadata(p.metadata, deps.now());
+  if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
+  if (!p.status?.developer_completed) await deps.pi.complete(paymentId, tx);
+  try {
+    if (p.metadata.type === 'listing') {
+      const id = `h-${paymentId}`.slice(0, 82);
+      const listing = { ...D.listingFromDraft(p.metadata.draft, id), txid: tx, at: deps.now() };
+      await deps.store.put(`listings/${id}.json`, listing);
+      return { ok: true, type: 'listing', listing, txid: tx };
+    }
+    const key = `state/${u.uid}.json`;
+    const s = (await deps.store.get(key)) || { saved: {}, reminders: {} };
+    await deps.store.put(key, { ...s, unlimited: true, updated: deps.now() });
+    return { ok: true, type: 'reminders', txid: tx };
+  } catch {
+    // Paid and completed on chain, but we could not save the effect. Client shows "within 10 minutes".
+    return { ok: true, queued: true, type: p.metadata.type, txid: tx };
+  }
+}
