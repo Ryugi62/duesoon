@@ -82,7 +82,6 @@ export async function getPast(deps, token) {
 
 export async function postReview(deps, token, body) {
   const u = await me(deps, token);
-  if (u.verified === false) throw new HttpError(403, 'not_verified');
   const c = await findContest(deps, body?.contestId);
   if (!c) throw new HttpError(404, 'no_contest');
   if (!D.canReview(c, deps.now())) throw new HttpError(409, 'still_open');

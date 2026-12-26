@@ -99,7 +99,7 @@ function explore() {
   if (!DATA.contests.length && !S.listings.items.length) {
     h += `<div class="ctr"><h2>Couldn't load contests</h2><p>Check your connection.</p><button class="btn ghost inl" data-act="retry">Retry</button></div>`;
   } else if (!secs.length) {
-    h += `<div class="ctr"><h2>${esc(D.emptyFilterText(f))}</h2><p>New ones are added daily.</p><button class="btn ghost inl" data-act="clear">Clear filters</button></div>`;
+    h += `<div class="ctr"><h2>${esc(D.emptyFilterText(f))}</h2><button class="btn ghost inl" style="margin-top:20px" data-act="clear">Clear filters</button></div>`;
   } else {
     h += setFeed(secs, row);
   }
@@ -181,7 +181,7 @@ function detail(id) {
 function reviewsBlock(c) {
   const r = S.reviews[c.id];
   const closed = D.canReview(c, now());
-  let h = `<div class="p" style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><h2>Reviews</h2><span class="note">Verified Pioneers · one each</span></div>`;
+  let h = `<div class="p" style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><h2>Reviews</h2><span class="note">One per Pi account</span></div>`;
   if (!r || r.loading) return h + `<p class="p note" style="margin:8px 0">Loading reviews…</p>`;
   if (r.error) return h + `<div class="p" style="margin:8px 0"><span class="note">Couldn't load reviews.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(c.id)}">Retry</button></div>`;
   const list = r.list;
@@ -193,7 +193,7 @@ function reviewsBlock(c) {
   } else {
     h += `<div class="p" style="display:flex;align-items:center;gap:10px;margin:8px 0 4px"><b style="font-size:28px">${sum.avg.toFixed(1)}</b><span class="stars" aria-label="${sum.avg} out of 5">${D.starsText(sum.avg)}</span><span class="note">${sum.count} review${sum.count > 1 ? 's' : ''}</span></div>`;
     if (sum.decided) h += `<div class="p note" style="margin-bottom:8px">Prizes paid on time: <b style="color:var(--tx)">${sum.paid} of ${sum.decided}</b> who won</div>`;
-    h += list.map((x) => `<div class="rv"><div class="who">${D.starsText(x.stars)} · ${x.mine ? 'you' : 'past entrant'} · ${esc(monthYear(x.at))}</div>${x.text ? `<p>${esc(x.text)}</p>` : ''}<div class="yn">${x.paid === 'yes' ? '<span>Paid on time</span>' : x.paid === 'no' ? '<span>Not paid on time</span>' : ''}${x.replied === 'yes' ? '<span>Organizers replied</span>' : x.replied === 'no' ? '<span>No reply</span>' : ''}</div></div>`).join('');
+    h += list.map((x) => `<div class="rv"><div class="who">${D.starsText(x.stars)} · ${x.mine ? 'you · ' : ''}${esc(monthYear(x.at))}</div>${x.text ? `<p>${esc(x.text)}</p>` : ''}<div class="yn">${x.paid === 'yes' ? '<span>Paid on time</span>' : x.paid === 'no' ? '<span>Not paid on time</span>' : ''}${x.replied === 'yes' ? '<span>Organizers replied</span>' : x.replied === 'no' ? '<span>No reply</span>' : ''}</div></div>`).join('');
   }
   if (closed) h += `<div class="p" style="margin:12px 0 16px"><button class="btn ghost inl" data-act="write" data-id="${esc(c.id)}">${mine ? 'Edit your review' : 'Write a review'}</button></div>`;
   return h;
@@ -205,7 +205,7 @@ function saved() {
   if (S.signing) return h + `<p class="p note" style="margin-top:12px" role="status">Loading saved contests…</p>` + nav(1);
   if (!S.user) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">${SIGNIN_TITLES.saved}</h2><p>Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn ghost inl" data-act="signin-saved">Sign in</button></div>` + nav(1);
   const items = Object.values(S.state.saved);
-  if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest. We'll remind you before it closes.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>` + nav(1);
+  if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest, then turn on its reminder here.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>` + nav(1);
   const open = items.filter((c) => !D.isClosed(c, now())).sort(D.bySoonest);
   const closed = items.filter((c) => D.isClosed(c, now())).sort(D.byLatest);
   const on = D.remindersOn(S.state, now(), tz());
@@ -229,7 +229,6 @@ function saved() {
 function reviewPage(id) {
   const c = findContest(id);
   if (!c) return detail(id);
-  if (S.review?.id === id && S.review.blocked) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews are for verified Pioneers</h2><p>One real person, one review. That's what makes these ratings worth reading. Finish KYC in the Pi app, then come back.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
   if (!D.canReview(c, now())) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews open after it closes</h2><p>People can only tell if prizes were paid once a contest is over.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
   const top = `<header class="top"><button class="lnk" data-act="back">Cancel</button><div class="sp"></div><b style="font-size:15px">Review</b><div class="sp"></div><div style="width:52px"></div></header>
 <div class="p" style="padding-top:16px"><p class="note">${esc(c.name)} · ${esc(D.closedText(c).replace('Closed', 'closed'))}</p>`;
@@ -329,12 +328,12 @@ function previewRow(c) { return row(c, { bm: false }).replace('row tap', 'row').
 function about() {
   return `<header class="top"><button class="lnk" data-act="back">‹ Back</button><div class="sp"></div></header><div class="about">
 <h1>About Duesoon</h1>
-<p>Hackathons, grants and contests from around the world, soonest deadline first. Save the ones you want and get a reminder before they close.</p>
+<p>Open hackathons and contests, soonest deadline first. Save the ones you want and set reminders. They show up when you open Duesoon and sign in.</p>
 ${S.user ? `<p>Signed in as <b style="color:var(--tx)">${esc(S.user.username)}</b>. <button class="lnk" data-act="signout">Sign out</button></p>` : ''}
 <h2>Where the list comes from</h2>
 <p>We check public contest pages (Devpost, Unstop, Kaggle, DoraHacks and more) and list the name, deadline, top prize and link. Prizes shown in USD are converted at 1,400 KRW per USD when the source listed another currency. Always check the official page before you enter.</p>
 <h2>Reviews</h2>
-<p>Anyone can read reviews. Only signed-in Pioneers can write one, once per contest, after it closes. We never show who wrote a review.</p>
+<p>Anyone can read reviews. To write one, sign in with Pi after the contest closes. Each Pi account gets one review per contest. We never show who wrote a review.</p>
 <h2>Payments</h2>
 <p>Hosts pay ${D.PRICE_LISTING} Pi to list a contest. Unlimited reminders cost ${D.PRICE_REMINDERS} Pi once. Payments go through the Pi wallet. We never see your wallet keys.</p>
 <h2 id="privacy">Privacy</h2>
@@ -738,9 +737,8 @@ async function postReview() {
   } catch (e) {
     f.sending = false;
     if (e.code === 'already_reviewed') return warnReplace(f); // written elsewhere since this form opened
-    if (e.code === 'not_verified') f.blocked = true;
-    if (S.review === f) { if (f.blocked) render(); else syncReview(); }
-    if (!f.blocked) toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
+    if (S.review === f) syncReview();
+    toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
   }
 }
 

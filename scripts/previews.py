@@ -15,9 +15,9 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8817/'
 ONLY = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''
 OUT = Path(__file__).resolve().parent.parent / 'public'
 SLIDES = [
-    ('Never miss<br>a deadline.', 'Hackathons and grants worldwide, soonest first. Save, get reminded, read reviews from verified Pioneers.'),
-    ('Reviews from<br>real people.', 'Reviews only from verified Pioneers. One each, after the contest closes. See if prizes were paid on time.'),
-    ('Hosts post<br>in seconds.', 'Add your hackathon or grant and pay 1 Pi. It shows in the list right away, marked Listed by host.'),
+    ('Never miss<br>a deadline.', 'Open hackathons and contests, soonest deadline first. Save the ones you want and set reminders.'),
+    ('Were prizes<br>paid on time?', 'Reviews open after a contest closes.<br>One per Pi account. Sample contest shown.'),
+    ('List your<br>contest for 1 Pi.', 'Add a hackathon, grant or other contest. It goes live once the payment is confirmed, marked Listed by host.'),
 ]
 
 

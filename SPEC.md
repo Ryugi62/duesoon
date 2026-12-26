@@ -1,14 +1,14 @@
 # Duesoon — SPEC
 
 ## 0. Purpose
-Hackathons and grants worldwide, soonest deadline first, for Pioneers. Built for the Pi Next hackathon.
+Open hackathons and contests, soonest deadline first, for Pi users. Built for the Pi Next hackathon.
 Sign in with Pi to save contests and get deadline reminders. Hosts pay 1 Pi to list a contest.
 Only signed-in Pi accounts can review a closed contest, one review per account per contest.
 
 ## 1. Success (numbers)
 - First paint never blank: the list renders from bundled data before any network call (0 requests needed).
 - Tap on save / reminder changes the screen within 100 ms; failed save reverts only that change and shows one toast.
-- 15 design screens match `정한모양/시안.html` at 390, 320 and 520 wide, dark and light.
+- 14 design screens match `정한모양/시안.html` at 390, 320 and 520 wide, dark and light.
 - No private ledger field (note, why, gate, …) in the bundle: only id, name, kind, due, prize, url, source label.
 
 ## 2. Non-goals
@@ -54,6 +54,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A20 My earlier review is filled in however I reach the form. Until it is known, there is no form and no posting.
 - A21 Back closes an open sheet first. After posting a review or viewing a new listing, Back skips the form and the receipt.
 - A22 A listing paid on an earlier visit and not yet saved: after reload Post shows We got your payment (no pay button) from the first paint, while sign-in is still finishing and also when it fails, and Explore says so in a toast; another person signed in on the same device never sees it; once saved, Post shows Your contest is live. If my earlier review can't be read after signing in, nothing is posted (Couldn't check your earlier review. Try again.); if it exists, the line under Post review says posting replaces it and the first press only warns.
+- A25 Words match what we can check. No claim about identity, about having taken part, about daily updates or about grants we do not have. Pi gives no identity flag to apps, so reviews are "one per Pi account" and nothing refuses a signed-in reviewer. `tests/copy.test.js` looks for the old claims in every file.
 - A24 Paid and not saved yet is kept in one place, the box on the device, and Post draws from it: Post tab, Back, Back to Explore, reload, signing out and in, and a sign-in that fails or never answers all still show We got your payment. `start` in payments.js is the only place a payment begins, and it refuses the same thing (listing or reminders) while one is waiting. A sent payment only the wallet remembers goes into the same box. The server refuses a second reminders unlock. Another person on the device is not told and not locked.
 - A23 An earlier review is never replaced without the writer knowing: the form asks each time whose review it knows about (closing the sign-in sheet while signing in changes nothing), the server refuses with `already_reviewed` unless the request says `replace`, and a stored file that can't be read is an error, never an empty answer. The same rule keeps saved contests and a paid unlock from being wiped.
 

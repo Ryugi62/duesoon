@@ -175,7 +175,7 @@ export function reviewBarText(f, replaces = false) {
   const { errors } = validateReview(f);
   const left = REVIEW_FIELDS.filter(([k]) => errors[k]).map(([, word]) => word);
   if (left.length) return `Still needed: ${left.join(', ')}`;
-  return replaces ? REPLACE_TEXT : 'One review per verified Pioneer. You can edit it later.';
+  return replaces ? REPLACE_TEXT : 'One review per Pi account. You can edit it later.';
 }
 // Reviews only after the contest closes.
 export const canReview = (c, now) => isClosed(c, now);

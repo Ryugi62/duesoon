@@ -1,4 +1,4 @@
-"""Browser test: walks the 15 designed screens in demo mode and checks the flows.
+"""Browser test: walks the 14 designed screens in demo mode and checks the flows.
 
 Usage: python3 tests/ui_test.py BASE_URL [--shots DIR] [--engines chromium,webkit]
 Demo mode (?demo=1) runs the real server rules in the browser with a fake Pi wallet.
@@ -256,7 +256,7 @@ async def screens(browser, eng, w, h, theme):
     check(not errs, f'{tag}: no page errors 2 {errs[:2]}')
     await ctx.close()
 
-    # 12 cancelled, 13 offline, 15 outside, 8 not verified, failed save revert
+    # 12 cancelled, 13 offline, 15 outside, failed save revert
     ctx, pg, errs = await page_for(browser, w, h, theme, '&pay=cancel')
     await sign_in(pg)
     await pg.goto(f'{BASE}?demo=1&pay=cancel&theme={theme}#/post'); await pg.wait_for_selector('#f-title')
@@ -277,15 +277,6 @@ async def screens(browser, eng, w, h, theme):
     await pg.click('.top [data-act=signin]'); await pg.click('[data-act=do-signin]')
     await pg.wait_for_selector('text=Sign in works in Pi Browser')
     await shot(pg, '15-outside', eng, w, theme)
-    await ctx.close()
-
-    ctx, pg, errs = await page_for(browser, w, h, theme, '&kyc=0')
-    await sign_in(pg)
-    cid = await closed_id(pg)
-    await pg.goto(f'{BASE}?demo=1&kyc=0&theme={theme}#/review/{cid}'); await pg.wait_for_selector('[data-star]')
-    await pg.click('[data-star="5"]'); await pg.click('[data-seg=paid][data-v=na]'); await pg.click('[data-seg=replied][data-v=na]')
-    await pg.click('#postrv'); await pg.wait_for_selector('text=Reviews are for verified Pioneers', timeout=5000)
-    await shot(pg, '08-not-verified', eng, w, theme)
     await ctx.close()
 
     ctx, pg, errs = await page_for(browser, w, h, theme, '&fail=save')

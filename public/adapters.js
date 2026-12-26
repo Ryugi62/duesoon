@@ -103,7 +103,7 @@ const DEMO_REVIEWS = {
 };
 
 // Demo API runs the same server router in the browser, stored in localStorage.
-// ?kyc=0 makes the server refuse reviews as not verified, ?fail=save makes saving fail, ?fail=reviews makes reading reviews fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
+// ?fail=save makes saving fail, ?fail=reviews makes reading reviews fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
 export function demoApi(contests) {
   const KEY = 'duesoon-demo-store';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -116,7 +116,7 @@ export function demoApi(contests) {
     async list(prefix) { return (await this.entries(prefix)).map(([, v]) => v); },
   };
   const pi = {
-    async me(t) { const m = /^demo:(.+)$/.exec(t || ''); return m ? { uid: 'demo-' + m[1], username: m[1], verified: params.get('kyc') !== '0' } : null; },
+    async me(t) { const m = /^demo:(.+)$/.exec(t || ''); return m ? { uid: 'demo-' + m[1], username: m[1] } : null; },
     async getPayment(id) {
       if (id === 'demo-old') return { identifier: id, user_uid: 'demo-' + (params.get('user') || 'kim_tae'), amount: 1, metadata: { type: 'reminders' }, status: { developer_approved: true }, transaction: { txid: 'demo0000old0000tx' } };
       return structuredClone(window.__demoPayments?.[id]);

@@ -1,15 +1,15 @@
 # Duesoon
 
-Never miss a deadline. Hackathons and grants worldwide, soonest first — built for Pi Browser.
+Never miss a deadline. Open hackathons and contests, soonest deadline first. Built for Pi Browser.
 
 **Live:** https://duesoon-radar.vercel.app · **Try every flow without a Pi wallet:** https://duesoon-radar.vercel.app/?demo=1
 
 ![Duesoon](public/preview-1.png)
 
 ## What it does
-- **Explore** about 460 open hackathons and contests (Devpost, Unstop, Kaggle, DoraHacks, HeroX, Zindi and more), grouped into *Built for Pi apps*, *Closing this week*, *This month* and *Later*. Filters: Hackathons, Grants, Prize $10k+.
+- **Explore** 460 open hackathons and contests on December 26, 2026 (Devpost, Unstop, Kaggle, DoraHacks, HeroX, Zindi and more), grouped into *Built for Pi apps*, *Closing this week*, *This month* and *Later*. Filters: Hackathons, Grants, Prize $10k+.
 - **Save and get reminded** — sign in with Pi, bookmark a contest, turn on a reminder (3 free, unlimited for **1 Pi**).
-- **Reviews from verified Pioneers** — after a contest closes, one review per Pi account: stars, *were prizes paid on time?*, *did organizers reply?* Reviewers stay anonymous. The **Reviews** chip lists past contests, searchable, no sign-in needed.
+- **Reviews, one per Pi account** — after a contest closes: stars, *were prizes paid on time?*, *did organizers reply?* Reviewers stay anonymous. The **Reviews** chip lists past contests, searchable, no sign-in needed.
 - **Hosts post a contest for 1 Pi** — the listing appears right away, marked *Listed by host*.
 
 ## Where Pi is used
@@ -27,14 +27,14 @@ Only user-to-app payments are used, so the server needs the app's API key but ne
 npm install
 npm test                                   # rules + server use cases (node:test)
 python3 -m http.server 8817 -d public      # open http://localhost:8817/?demo=1
-python3 tests/ui_test.py http://localhost:8817/   # 15 screens × 3 widths × 2 themes × 2 engines (Playwright)
+python3 tests/ui_test.py http://localhost:8817/   # 14 screens × 3 widths × 2 themes × 2 engines (Playwright)
 python3 tests/flow_test.py http://localhost:8817/ # double taps, lost answers, Back, search, forms
 ```
 Deploy on Vercel with a private Blob store (`BLOB_READ_WRITE_TOKEN`), `PI_API_KEY` from the Pi Developer Portal, and `PI_SANDBOX=1` while testing on the Pi Testnet.
 
 ### Demo switches (`?demo=1&…`)
 The demo runs the **same server rules in the browser** with a fake Pi wallet and local storage.
-`pay=cancel` / `pay=fail` · `fail=save` (saving fails, the change rolls back) · `fail=reviews` · `offline=1` · `outside=1` (not in Pi Browser) · `kyc=0` (server refuses a review) · `user=name` (second reviewer) · `theme=light`.
+`pay=cancel` / `pay=fail` · `fail=save` (saving fails, the change rolls back) · `fail=reviews` · `offline=1` · `outside=1` (not in Pi Browser) · `user=name` (second reviewer) · `theme=light`.
 
 ## Layout
 ```
