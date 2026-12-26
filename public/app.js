@@ -37,7 +37,7 @@ const S = {
   chipX: 0,
   draft: { title: '', url: '', deadline: '', kind: '', prize: '' },
   touched: {},
-  pay: null, // {view:'confirming'|'done'|'cancelled'|'failed'|'queued', listing, txid}
+  pay: null, // this visit's payment: {view:'confirming'|'done'|'cancelled'|'failed', listing, txid}. Paid but not saved yet lives in the box: see payView
   incomplete: null,
   review: null, // form for current review page
   seq: 0, pending: 0,
@@ -256,7 +256,7 @@ function initReview(id) {
 }
 
 function postPage() {
-  const p = S.pay;
+  const p = payView();
   const top = topBar();
   if (p?.view === 'confirming') return top + `<div class="ctr"><div class="spin" role="progressbar" aria-label="Confirming"></div><h2>Confirming your payment</h2><p>This takes a few seconds. Keep this screen open.</p></div>` + nav(2);
   if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your contest is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><button class="btn" style="margin-bottom:10px" data-act="view-listing">View listing</button><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
@@ -540,8 +540,7 @@ async function signIn() {
     // Reviews marked "you" and my stars depend on who is signed in.
     S.reviews = {}; S.past.at = 0; S.past.loading = false;
     if (S.review && !S.review.dirty) S.review = null;
-    // A listing paid on an earlier visit and not yet saved by the server: Post shows that, not an empty form.
-    if (!S.pay || S.pay.view === 'queued') S.pay = paidEarlier(S.user.uid);
+    if (flow.adopt(S.incomplete, S.user.uid)) S.incomplete = null; // sent, but this device forgot it: resume finishes it
     rerenderKeepFocus(); // forms draw from state, so nothing typed is lost
     const after = pendingAfter; pendingAfter = null;
     after?.(); // may move to another screen, which takes the sheet with it
@@ -549,16 +548,16 @@ async function signIn() {
     remindNow();
     flow.resume(S.user.uid, onPaid);
   } catch (e) {
-    const paid = S.signing && paidEarlier(localStorage.getItem(LS.signed)); // money news comes before a failed sign-in
+    const paid = S.signing && paidEarlier(payer()); // money news comes before a failed sign-in
     if (S.signing) { S.signing = false; markSigning(); if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
     if (btn) { btn.textContent = 'Sign in with Pi'; btn.removeAttribute('aria-disabled'); }
-    if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
     if (paid) { if (parseRoute().name !== 'post') toast(LISTING_PAID, null, MONEY_MS); return; }
+    if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
     toast(e.code === 'pi_not_configured' ? 'Sign-in is not set up yet. Try again soon.' : "Couldn't sign in. Try again.");
   }
 }
 function signOut() {
-  S.user = null; S.state = { saved: {}, reminders: {}, unlimited: false }; api.setToken('');
+  S.user = null; S.pay = null; S.state = { saved: {}, reminders: {}, unlimited: false }; api.setToken('');
   localStorage.removeItem(LS.signed);
   S.reviews = {}; S.past.at = 0; S.past.loading = false; S.past.summaries = null; S.unsaved = {};
   go('#/');
@@ -582,7 +581,7 @@ function commit(ops, failText = "Couldn't save. Try again.") {
   S.pending++;
   api.putState(S.state, seq).then((r) => {
     S.pending--;
-    if (S.pending === 0 && r.seq === S.seq) S.state = { ...S.state, unlimited: !!r.state.unlimited };
+    if (S.pending === 0 && r.seq === S.seq) S.state = { ...S.state, unlimited: S.state.unlimited || !!r.state.unlimited }; // an answer from before the unlock never takes it back
   }).catch((e) => {
     S.pending--;
     for (const inv of inverses) S.state = D.applyAny(S.state, inv);
@@ -631,6 +630,10 @@ const paidEarlier = (uid) => {
   const p = flow.waiting('listing', uid);
   return p && { view: 'queued', id: p.id, txid: p.txid };
 };
+// Whose money this screen talks about: also while last time's sign-in is finishing or has failed.
+const payer = () => S.user?.uid || localStorage.getItem(LS.signed);
+// A listing paid for and not saved by the server yet comes before any form. No tap or reload can clear it, only the server's answer.
+const payView = () => (['confirming', 'done'].includes(S.pay?.view) ? S.pay : paidEarlier(payer()) || S.pay);
 const showPay = (view) => { S.pay = view; if (parseRoute().name === 'post') render(); };
 // From the moment the Pi is sent: also used for payments finished on a later visit.
 const onPaid = {
@@ -640,8 +643,9 @@ const onPaid = {
     showPay({ view: 'confirming', id: p.id });
   },
   queued(p) {
+    if (p.uid !== payer()) return; // signed out meanwhile
     if (p.type === 'listing') {
-      if (!S.pay || S.pay.id === p.id) showPay({ view: 'queued', id: p.id, txid: p.txid });
+      showPay(null); // payView tells it from the box
       if (parseRoute().name !== 'post') toast(LISTING_PAID, null, MONEY_MS);
       return;
     }
@@ -650,7 +654,9 @@ const onPaid = {
   },
   done(r, p) {
     if (S.incomplete?.identifier === p.id) S.incomplete = null;
+    const mine = p.uid === payer();
     if (p.type === 'reminders') {
+      if (!mine) return;
       S.state = { ...S.state, unlimited: true };
       toast('Reminders unlocked for every saved contest');
       if (['saved', 'explore'].includes(parseRoute().name)) render();
@@ -658,8 +664,9 @@ const onPaid = {
     }
     S.listings = { at: now(), items: [r.listing, ...S.listings.items.filter((x) => x.id !== r.listing.id)] };
     localStorage.setItem(LS.listings, JSON.stringify(S.listings));
-    if (S.pay?.id === p.id) showPay({ view: 'done', id: p.id, listing: r.listing, txid: r.txid });
-    if (parseRoute().name !== 'post' || S.pay?.id !== p.id) toast('Your listing is live.', { label: 'Open', run: () => go('#/c/' + encodeURIComponent(r.listing.id)) });
+    if (!mine) return;
+    showPay({ view: 'done', id: p.id, listing: r.listing, txid: r.txid });
+    if (parseRoute().name !== 'post') toast('Your listing is live.', { label: 'Open', run: () => go('#/c/' + encodeURIComponent(r.listing.id)) });
   },
 };
 function publish() {
@@ -668,18 +675,19 @@ function publish() {
   if (!v.ok) { S.touched = { title: 1, url: 1, deadline: 1, kind: 1, prize: 1 }; syncPost(); goToFirstHint(); return; }
   requireSignIn('post', () => {
     if (!pi.canSignIn()) return outsideSheet();
-    if (S.pay?.view === 'queued') return render(); // signing in showed a listing already paid for
-    flow.start({ type: 'listing', uid: S.user.uid, data: { amount: D.PRICE_LISTING, memo: `Duesoon listing: ${S.draft.title}`.slice(0, 100), metadata: { type: 'listing', draft: draftForCheck() } } }, {
+    const started = flow.start({ type: 'listing', uid: S.user.uid, data: { amount: D.PRICE_LISTING, memo: `Duesoon listing: ${S.draft.title}`.slice(0, 100), metadata: { type: 'listing', draft: draftForCheck() } } }, {
       ...onPaid,
       cancel: () => showPay({ view: 'cancelled' }),
       fail: () => showPay({ view: 'failed' }),
     });
-    syncPost();
+    if (started) syncPost(); else render(); // not started: the page tells the listing already paid for
   });
 }
 function unlockReminders() {
   requireSignIn('remind', () => {
     if (!pi.canSignIn()) return outsideSheet();
+    if (S.state.unlimited) return toast('Reminders unlocked for every saved contest');
+    if (unlocking()) return toast(STILL_UNLOCKING);
     const started = flow.start({ type: 'reminders', uid: S.user.uid, data: { amount: D.PRICE_REMINDERS, memo: 'Duesoon: unlimited reminders', metadata: { type: 'reminders' } } }, {
       ...onPaid,
       cancel: () => toast('Payment cancelled. Nothing was charged.'),
@@ -764,7 +772,7 @@ document.addEventListener('click', (e) => {
     const k = +t.dataset.nav;
     if (!S.user && (k === 1 || k === 2)) { e.preventDefault(); requireSignIn(k === 1 ? 'saved' : 'post', () => go(k === 1 ? '#/saved' : '#/post')); return; }
     if (k === 0 && parseRoute().name === 'reviews') { e.preventDefault(); S.q = ''; S.scroll.explore = 0; swap('#/'); return; }
-    if (k === 2 && ['done', 'queued'].includes(S.pay?.view)) S.pay = null;
+    if (k === 2 && S.pay?.view === 'done') { S.pay = null; if (parseRoute().name === 'post') render(); }
     return;
   }
   if (t.dataset.chip) {
@@ -901,7 +909,6 @@ async function loadListings(manual) {
   }
 }
 S.signing = !!localStorage.getItem(LS.signed) && pi.canSignIn();
-S.pay = S.signing ? paidEarlier(localStorage.getItem(LS.signed)) : null; // told from the first paint, even if sign-in then fails
 markSigning();
 render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});

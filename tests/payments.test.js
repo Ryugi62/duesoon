@@ -87,3 +87,35 @@ test('resume finishes only this account, drops old ones', async () => {
   assert.deepEqual(done, ['a']);
   assert.deepEqual(r.box.items.map((x) => x.id), ['b']);
 });
+
+test('A24 money sent and not saved yet: the same thing is never paid for again, also after a reload', async () => {
+  for (const type of ['listing', 'reminders']) {
+    const r = rig({ complete: async () => { throw new Error('500'); }, items: [{ id: 'a', txid: 't', type, uid: 'u', at: 1000 }] });
+    assert.equal(r.start(type), false, type);
+    assert.equal(r.wallets.length, 0);
+    const other = rig({ items: [{ id: 'a', txid: 't', type, uid: 'other', at: 1000 }] });
+    assert.equal(other.start(type), true, "someone else's payment does not lock mine");
+  }
+});
+
+test('A24 while the app is open the server keeps being told, so the lock always opens', async () => {
+  let up = false;
+  const r = rig({ complete: async () => { if (!up) throw new Error('500'); return { ok: true }; } });
+  r.start(); r.wallets[0].cb.onReadyForServerCompletion('p1', 'tx'); await tick();
+  for (let k = 0; k < 30; k++) { r.waits.shift()(); await tick(); }
+  assert.equal(r.start(), false);
+  up = true; r.waits.shift()(); await tick();
+  assert.equal(r.start(), true);
+});
+
+test('A24 a sent payment only the wallet remembers is kept like our own; an unsent one is not', async () => {
+  const r = rig();
+  assert.equal(r.flow.adopt({ identifier: 'w', metadata: { type: 'listing' }, transaction: { txid: 'tx' } }, 'u'), true);
+  assert.equal(r.flow.adopt({ identifier: 'w', metadata: { type: 'listing' }, transaction: { txid: 'tx' } }, 'u'), true);
+  assert.deepEqual(r.box.items.map((x) => x.id), ['w']);
+  assert.equal(r.start(), false);
+  assert.equal(r.flow.adopt({ identifier: 'n', metadata: { type: 'listing' }, transaction: null }, 'u'), false);
+  r.flow.resume('u', r.on); await tick();
+  assert.deepEqual(r.seen, ['done']);
+  assert.equal(r.start(), true);
+});

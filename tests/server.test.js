@@ -86,6 +86,8 @@ test('reminders unlock payment sets unlimited server-side', async () => {
   await call(d, 'POST', 'payments/complete', 'alice', { paymentId: 'r1' });
   const [, r] = await call(d, 'GET', 'me', 'alice');
   assert.equal(r.state.unlimited, true);
+  d.pi.payments.r2 = { ...structuredClone(d.pi.payments.r1), identifier: 'r2', status: {}, transaction: null };
+  assert.equal((await call(d, 'POST', 'payments/approve', 'alice', { paymentId: 'r2' }))[0], 409, 'A24 never paid for twice, also from another device');
 });
 
 test('paid but store fails -> 202 queued', async () => {

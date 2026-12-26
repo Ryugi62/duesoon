@@ -304,6 +304,55 @@ async def run(b, eng):
                 t = await p.evaluate("document.querySelector('#toast.show')?.innerText || ''"); ck('We got your payment' in t, f'paidearly Explore, sign-in fails: {t!r}')
             await c.close()
 
+    async def t_paidonce():
+        # paid for a listing, server lost, reload: no way through the app reaches a second payment (A24)
+        KEEP = "() => { const t = setInterval(() => { const k = Object.keys(window.__demoPayments || {})[0], q = k && __demoPayments[k]; if (q && q.transaction) { localStorage.__keep = JSON.stringify({[k]: q}); __demoPayments[k] = undefined; clearInterval(t); } }, 5); }"
+        UP = "() => { window.__demoPayments = {...window.__demoPayments, ...JSON.parse(localStorage.__keep)}; }"
+        async def locked(p, what):
+            await p.wait_for_timeout(350); t = await T(p)
+            ck('We got your payment' in t and not await p.locator('[data-act=pay], #f-title').count(), f'{p.tag} paidonce {what}: {t[:90]!r}')
+        for w, th in ((390, 'dark'), (320, 'light')):
+            for way in ('explore', 'back-link', 'tab-again', 'browser-back', 'no-reload', 'sign-out', 'fail-in', 'draft'):
+                c, p = await mk(b, w=w, theme=th); await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
+                if way == 'fail-in': await p.evaluate("localStorage.__fail = 1"); await c.add_init_script("if (localStorage.__fail) window.__failMe = 1")
+                if way != 'no-reload':
+                    await p.evaluate(f"history.replaceState(null, '', '{'#/' if way in ('explore', 'fail-in', 'sign-out', 'draft') else '#/post'}')"); await p.reload(); await p.wait_for_selector('.top'); await p.wait_for_timeout(1300)
+                if way == 'explore': await p.click('[data-nav="2"]'); await locked(p, way)
+                if way in ('back-link', 'no-reload'): await p.click('text=Back to Explore'); await p.wait_for_timeout(300); await p.click('[data-nav="2"]'); await locked(p, way)
+                if way == 'tab-again': await p.click('[data-nav="2"]'); await p.click('[data-nav="2"]'); await locked(p, way)
+                if way == 'browser-back': await p.click('[data-nav="0"]'); await p.wait_for_timeout(200); await p.go_back(); await locked(p, way); await p.click('[data-nav="1"]'); await p.wait_for_timeout(200); await p.click('[data-nav="2"]'); await locked(p, way + ' via Saved')
+                if way == 'fail-in':
+                    await p.evaluate("() => { window.__failMe = 0; }"); await p.click('[data-nav="2"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await locked(p, way)
+                if way == 'sign-out':
+                    await p.click('.avb'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300)
+                    ck('We got your payment' not in await T(p), f'{p.tag} paidonce sign-out: nothing told to nobody')
+                    await p.click('[data-nav="2"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await locked(p, way)
+                if way == 'draft':  # a form filled in signed out, sign-in happens on the pay button
+                    await p.click('.avb'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300); await p.evaluate("location.hash = '#/post'"); await p.wait_for_selector('#f-title')
+                    await p.fill('#f-title', 'Second'); await p.fill('#f-url', 'https://example.org/2'); await p.fill('#f-deadline', '2027-01-18T23:59'); await p.click('[data-kind=grant]')
+                    await p.click('[data-act=pay]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await locked(p, way); await p.wait_for_timeout(1500); await locked(p, way + ' later')
+                ck(await paid(p) <= (1 if way == 'no-reload' else 0), f'{p.tag} paidonce {way}: no new payment ({await paid(p)})')
+                if way == 'explore': await shot(p, 'paidonce-post-tab')
+                await p.evaluate(UP)
+                try: await p.wait_for_selector('text=Your contest is live', timeout=20000); ck(True, '')
+                except Exception: ck(False, f'{p.tag} paidonce {way}: goes live once the server is back')
+                await p.click('[data-nav="2"]'); await p.wait_for_timeout(300)
+                ck(await p.locator('#f-title').count() == 1, f'{p.tag} paidonce {way}: saved, so the Post tab is a new form')
+                ck(not p.errs, f'{p.tag} paidonce {way} errs {p.errs}'); await c.close()
+
+    async def t_paidslow():
+        # Pi Browser, sign-in never answers (15 s): Post and Explore both tell the money
+        c = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, user_agent='Mozilla/5.0 PiBrowser')
+        await c.add_init_script("window.Pi = { init() {}, authenticate: () => new Promise(() => {}), createPayment() {} }; localStorage['duesoon-signed'] = 'u1'; localStorage['duesoon-paid'] = JSON.stringify([{ id: 'x', txid: '7f3aaaaac91e', type: 'listing', uid: 'u1', at: Date.now() }])")
+        for h in ('#/', '#/post'):
+            p = await c.new_page(); p.tag = '390 dark'; p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e))); await p.goto(f'{BASE}?theme=dark{h}')
+            try: await p.wait_for_selector('#toast.show >> text=We got your payment' if h == '#/' else '.ctr >> text=We got your payment', timeout=18000); await p.wait_for_timeout(0 if h == '#/' else 15500); ck(True, '')
+            except Exception: ck(False, f'paidslow {h}: money told')
+            await shot(p, 'paidslow-' + ('explore' if h == '#/' else 'post'))
+            if h == '#/post': ck(await p.locator('text=We got your payment').count() == 1 and not await p.locator('[data-act=pay]').count(), 'paidslow post keeps it')
+            ck(not p.errs, f'paidslow errs {p.errs}'); await p.close()
+        await c.close()
+
     for n, f in list(locals().items()):
         if n.startswith('t_') and (not ONLY or n[2:] in ONLY.split(',')):
             try: await f()

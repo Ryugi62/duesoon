@@ -1,6 +1,6 @@
 // One payment at a time, and money that moved is never reported as "nothing was charged".
 // Pure apart from injected deps: { create, approve, complete, box: {read, write}, wait, now }.
-const RETRY = [2, 5, 15, 30, 60, 120, 120, 240].map((s) => s * 1000); // about 10 minutes
+const RETRY = [2, 5, 15, 30, 60, 120, 120, 240].map((s) => s * 1000); // then every 4 minutes while the app is open
 export const MAX_AGE = 7 * 86400000;
 
 export function createPayments({ create, approve, complete, box, wait, now }) {
@@ -17,10 +17,8 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
       const r = await complete(p.id, p.txid).catch(() => null);
       if (r && !r.queued) { drop(p.id); settling.delete(p.id); on.done(r, p); return; }
       if (k === 0) on.queued(p);
-      if (k >= RETRY.length) break;
-      await wait(RETRY[k]);
+      await wait(RETRY[Math.min(k, RETRY.length - 1)]); // app closed meanwhile: still in the box, resume() goes on next visit
     }
-    settling.delete(p.id); // still in the box: resume() tries again on the next visit
   }
 
   async function approveSafely(id, giveUp) {
@@ -35,9 +33,10 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
   const waiting = (type, uid) => box.read().find((x) => x.type === type && x.uid === uid && now() - x.at <= MAX_AGE) || null;
   const pending = (type, uid) => !!waiting(type, uid);
 
-  // Returns false when nothing was started.
+  // The only place a payment starts. Returns false when nothing was started:
+  // one is open, or the same thing was already paid for and the server does not have it yet.
   function start({ type, uid, data }, on) {
-    if (open || (type === 'reminders' && pending(type, uid))) return false;
+    if (open || pending(type, uid)) return false;
     const me = {};
     open = me;
     let over = false, paid = false;
@@ -63,11 +62,19 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
     return true;
   }
 
+  // A payment the wallet reports as unfinished. If its Pi is sent, keep it like our own.
+  function adopt(payment, uid) {
+    const id = payment?.identifier, txid = payment?.transaction?.txid, type = payment?.metadata?.type;
+    if (!txid || !['listing', 'reminders'].includes(type)) return false;
+    if (!box.read().some((x) => x.id === id)) box.write([...box.read(), { id, txid, type, uid, at: now() }]);
+    return true;
+  }
+
   function resume(uid, on) {
     const fresh = box.read().filter((x) => now() - x.at <= MAX_AGE);
     box.write(fresh);
     for (const p of fresh) if (p.uid === uid) settle(p, on);
   }
 
-  return { start, resume, pending, waiting, busy: () => !!open };
+  return { start, adopt, resume, pending, waiting, busy: () => !!open };
 }

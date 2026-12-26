@@ -112,6 +112,7 @@ export async function approvePayment(deps, token, paymentId) {
   checkMetadata(p.metadata, deps.now());
   if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
   if (p.status?.cancelled || p.status?.user_cancelled) throw new HttpError(409, 'cancelled');
+  if (p.metadata.type === 'reminders' && (await deps.store.get(`state/${u.uid}.json`))?.unlimited) throw new HttpError(409, 'already_unlocked'); // unlocked on another device
   if (!p.status?.developer_approved) await deps.pi.approve(paymentId);
   return { ok: true };
 }
