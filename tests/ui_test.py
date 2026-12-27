@@ -250,7 +250,7 @@ async def screens(browser, eng, w, h, theme):
     await pg.wait_for_timeout(600)
     await shot(pg, '05-saved-full', eng, w, theme)
     await pg.click('.ban [data-act=unlock]')
-    await pg.wait_for_selector('text=All for', state='detached', timeout=6000)
+    await pg.wait_for_selector('[data-act=unlock]', state='detached', timeout=6000)
     await togs.nth(3).click(); await pg.wait_for_timeout(100)
     check(await pg.locator('.tog[aria-checked=true]').count() == 4, f'{tag}: 4th reminder after unlock')
     check(not errs, f'{tag}: no page errors 2 {errs[:2]}')
