@@ -64,7 +64,7 @@ async def main():
             html = f'''<!doctype html><meta charset="utf-8"><style>
 *{{margin:0;box-sizing:border-box}}body{{width:1280px;height:720px;background:#000;color:#f5f5f7;font-family:Inter,-apple-system,system-ui,sans-serif;display:flex;align-items:center;padding:0 96px;gap:72px;overflow:hidden}}
 .l{{flex:1}}.l img{{width:72px;height:72px;border-radius:16px}}h1{{font-size:64px;line-height:1.05;letter-spacing:-.03em;margin:28px 0 20px}}p{{font-size:24px;color:#a1a1aa;line-height:1.4}}
-.f{{width:332px;height:676px;flex:none;border-radius:40px;overflow:hidden;border:9px solid #1a1a1d}}.f img{{width:100%;height:100%;display:block}}
+.f{{width:322px;height:676px;flex:none;border-radius:40px;overflow:hidden;border:9px solid #1a1a1d}}.f img{{width:100%;height:100%;display:block}}
 </style><div class="l"><img src="data:image/svg+xml;base64,{logo}"><h1>{head}</h1><p>{line}</p></div><div class="f"><img src="data:image/png;base64,{img}"></div>'''
             await sp.set_content(html)
             await sp.wait_for_timeout(200)

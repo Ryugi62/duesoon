@@ -15,6 +15,8 @@ KOREAN_SITES = ('.kr', 'contestkorea.com', 'linkareer.com', 'allforyoung.com', '
 SKIP_STATES = {'중복'}
 NAME_OVERRIDE = {'opp-11127': 'Pi Next Hackathon'}
 PI_IDS = {'opp-11127'}
+# Shown instead of prizeUsd when the official page gives a pool in another currency (https://minepi.com/pi-next/).
+PRIZE_TEXT = {'opp-11127': '200,000 USDT total'}
 SRC = {'devpost.com': 'Devpost', 'unstop.com': 'Unstop', 'kaggle.com': 'Kaggle', 'herox.com': 'HeroX', 'dorahacks.io': 'DoraHacks',
        'hackster.io': 'Hackster', 'zindi.world': 'Zindi', 'hackerearth.com': 'HackerEarth', 'drivendata.org': 'DrivenData',
        'internshala.com': 'Internshala', 'devfolio.co': 'Devfolio', 'lablab.ai': 'lablab.ai', 'minepi.com': 'minepi.com',
@@ -61,9 +63,10 @@ def to_contest(row):
     due, known = due_of(row)
     if not due:
         return None
+    text = {'prizeText': PRIZE_TEXT[oid]} if oid in PRIZE_TEXT else {}
     return {'id': oid, 'name': name, 'kind': kind, 'due': due, 'timeKnown': known,
             'prizeUsd': round(krw / KRW_PER_USD) if krw else 0, 'src': source_label(host), 'url': url,
-            'pi': oid in PI_IDS}
+            'pi': oid in PI_IDS, **text}
 
 
 def build(rows, today):

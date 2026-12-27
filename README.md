@@ -7,7 +7,7 @@ Never miss a deadline. Open hackathons and contests, soonest deadline first. Bui
 ![Duesoon](public/preview-1.png)
 
 ## What it does
-- **Explore** 460 open hackathons and contests on December 26, 2026 (Devpost, Unstop, Kaggle, DoraHacks, HeroX, Zindi and more), grouped into *Built for Pi apps*, *Closing this week*, *This month* and *Later*. Filters: Hackathons, Grants, Prize $10k+.
+- **Explore** 446 open hackathons and contests on December 28, 2026 (Devpost, Unstop, Kaggle, DoraHacks, HeroX, Zindi and more), grouped into *Built for Pi apps*, *Closing this week*, *This month* and *Later*. Filters: Hackathons, Grants, Prize $10k+.
 - **Save and get reminded** — sign in with Pi, bookmark a contest, turn on a reminder (3 free, unlimited for **1 Pi**).
 - **Reviews, one per Pi account** — after a contest closes: stars, *were prizes paid on time?*, *did organizers reply?* Reviewers stay anonymous. The **Reviews** chip lists past contests, searchable, no sign-in needed.
 - **Hosts post a contest for 1 Pi** — the listing appears right away, marked *Listed by host*.
