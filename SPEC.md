@@ -101,6 +101,8 @@ The list of contests on other sites (A items below) is kept in the code and swit
 - C3 Title, descriptions, sign-in sheets, About, privacy, terms and README speak of one-line contests only.
 - C4 No contest open: the first screen says what the app is, with How it works. Signed out with contests: one line above the poster, none when signed in, signing in, or under 580 high.
 - C5 After submitting, the toast says the result will be in Mine and has a Mine button for 6 s. In the demo, made-up lines fit the prompt, and the review pages carry the demo line too.
+- C6 The empty first screen never ends a paragraph on a lone word, at 320 to 1280 wide.
+- C7 On a contest's own page a message sits in the poster just above the step, so it never covers the step, its buttons or the advice under it. Pages with a fixed bottom bar keep it above that bar.
 
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).

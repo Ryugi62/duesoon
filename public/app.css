@@ -176,7 +176,7 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .dl:after{content:"";position:absolute;inset:-10px 0}
 .dash,.own{border:2px dashed var(--ln);color:var(--tx)}
 .dash :focus-visible,.own:focus-visible{outline-color:var(--ac)}
-.dash .sub{font-size:16px;line-height:1.45;margin-top:14px;color:var(--sub)}
+.dash .sub{text-wrap:balance;font-size:16px;line-height:1.45;margin-top:14px;color:var(--sub)}
 .wait{background:var(--sf);color:var(--sub)}
 .own{padding:16px 20px;font:800 22px/1 var(--poster);letter-spacing:-.03em;flex:none}
 .solo{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}

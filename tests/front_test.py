@@ -1,6 +1,6 @@
 """First screen and words: says what the app is, nothing leads outside, old addresses come back here (SPEC C1-C5).
 
-Usage: python3 tests/front_test.py BASE_URL [--shots DIR] [--engines chromium,webkit]
+Usage: python3 tests/front_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--only walk,end,lines,small]
 Also runs against the real site: nothing here needs localhost.
 """
 import asyncio, os, re, sys
@@ -8,6 +8,7 @@ from playwright.async_api import async_playwright
 arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
 BASE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'http://localhost:8817/'
 SHOTS, ENGINES = arg('--shots', 'tests/shots'), arg('--engines', 'chromium,webkit').split(',')
+ONLY = arg('--only', 'walk,end,lines,small').split(',')
 SIZES = [(390, 844), (320, 640), (320, 540), (520, 736)]
 TITLE = 'Duesoon: one-line contests with Pi prizes'
 OLD = re.compile(r'deadline|reminder|hackathon|saved contest|elsewhere|add a link', re.I)
@@ -88,12 +89,33 @@ async def lines(b, prompt, want):
     got = await p.evaluate("Object.entries(JSON.parse(localStorage['duesoon-demo-store'])).filter(([k]) => /entry\\/made-up/.test(k) && !/r-sample/.test(k)).map(([, v]) => v.text)"); ck(len(got) == 4 and want in got, f'{prompt}: {got}'); await c.close()
 
 
+# Lines of each paragraph as drawn, and what the message on screen lies over.
+DRAWN = """s => [...document.querySelectorAll(s)].map(e => { const out = [], w = document.createTreeWalker(e, 4); let n, y = null; while (n = w.nextNode()) for (const m of n.data.matchAll(/[^ \\n]+/g)) {
+  const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); const t = r.getBoundingClientRect().top; if (y === null || Math.abs(t - y) > 4) { out.push([]); y = t; } out.at(-1).push(...m[0].split('\u00a0')); } return out; })"""
+UNDER = """() => { const t = document.querySelector('#toast').getBoundingClientRect(); return [...document.querySelectorAll('.ft,.acts,.ask,.ask~.sm,.stp,.und,.top button')].filter(e => { const r = e.getBoundingClientRect(); return r.height && r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left; }).map(e => e.className + ':' + e.innerText.slice(0, 40)).concat(t.top < 0 || t.bottom > innerHeight ? ['off screen'] : []); }"""
+
+
+async def small(b, eng, w, h):
+    """C6: no lone last word on the empty first screen. C7: a message leaves the step and the advice under it readable."""
+    tag = f'{eng} {w}x{h}'; c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=True, locale='en-US'); p = await c.new_page(); p.set_default_timeout(20000)
+    await p.goto(f'{BASE}?demo=1&rounds=none'); await p.wait_for_selector('.dash .sub'); await p.evaluate('document.fonts.ready')
+    for ls in await p.evaluate(DRAWN, '.dash .sub'): ck(len(ls) == 1 or len(ls[-1]) > 1, f'{tag} lone last word {ls}')
+    if SHOTS: await p.screenshot(path=f'{SHOTS}/small-empty-{eng}-{w}x{h}.png')
+    async def clear(name, words):
+        await p.wait_for_selector(f'#toast.show >> text={words}'); await p.wait_for_timeout(300); u = await p.evaluate(UNDER); ck(not u, f'{tag} {name}: message over {u}')
+        if SHOTS: await p.screenshot(path=f'{SHOTS}/small-{name}-{eng}-{w}x{h}.png')
+    await p.goto('about:blank'); await p.goto(f'{BASE}?demo=1#/write/r-sample-cart'); await p.fill('#line', 'Pedal & Pour'); await p.click('#ln-go'); await p.click('[data-act=do-signin]'); await p.click('text=Skip to when yours closes')
+    await p.click('text=Share my wallet address'); await clear('shared', 'Shared with')
+    await p.click('text=/I got my 5/'); await p.click('text=Yes, I got it'); await clear('received', 'Received.'); await c.close()
+
+
 async def main():
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
     async with async_playwright() as pw:
         for eng in ENGINES:
             b = await getattr(pw, eng).launch()
-            jobs = [walk(b, eng, w, h, t) for w, h in SIZES for t in ('dark', 'light')] + [end(b, eng, 390, 844), end(b, eng, 320, 640)] + [lines(b, *x) for x in (('Name my noodle shop', 'Second Nature'), ('A slogan for our bakery', 'Better with company'), ('Best thing about winter', 'Worth every minute'))]
+            sets = dict(walk=[(walk, b, eng, w, h, t) for w, h in SIZES for t in ('dark', 'light')], end=[(end, b, eng, 390, 844), (end, b, eng, 320, 640)], small=[(small, b, eng, w, h) for w, h in SIZES + [(1280, 800)]], lines=[(lines, b, *x) for x in (('Name my noodle shop', 'Second Nature'), ('A slogan for our bakery', 'Better with company'), ('Best thing about winter', 'Worth every minute'))])
+            jobs = [f(*a) for k in ONLY for f, *a in sets[k]]
             for i in range(0, len(jobs), 3):
                 for r in await asyncio.gather(*jobs[i:i + 3], return_exceptions=True):
                     if r: ck(False, f'{eng} stopped: {str(r)[:300]}')

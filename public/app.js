@@ -492,7 +492,10 @@ function toast(text, action, ms) {
   if (action) el.querySelector('#toast-act').onclick = () => { hideToast(); action.run(); };
   // Sit just above whatever is fixed at the bottom (tab bar, action bar, or both).
   const tops = [...document.querySelectorAll('.nav,.bar,.hfoot,.npb,.npp')].map((x) => x.getBoundingClientRect().top);
-  el.style.bottom = `${(tops.length ? innerHeight - Math.min(...tops) : 0) + 12}px`;
+  // No bar: on a contest's own page, sit in the poster above the step, clear of its buttons and the advice below.
+  const step = tops.length ? null : document.querySelector('.solo .ask,.solo .stp')?.getBoundingClientRect().top;
+  const edge = tops.length ? Math.min(...tops) : step > el.offsetHeight + 72 && step < innerHeight ? step : innerHeight;
+  el.style.bottom = `${innerHeight - edge + 12}px`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastT);
   toastT = setTimeout(hideToast, ms || (action ? 5000 : 3000));
