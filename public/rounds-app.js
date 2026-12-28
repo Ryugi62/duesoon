@@ -36,12 +36,13 @@ export function createRounds(x) {
   const foot = (open = true) => `<footer class="hfoot"><a href="#/elsewhere">Contests elsewhere</a><a href="#/mine">Mine</a>${open ? '<a class="ac" href="#/new">Open one</a>' : ''}</footer>`;
   const dashed = (title, text, btn) => `<section class="po dash"><div class="sp"></div><h1 class="q" data-size="58">${title}</h1>${text ? `<p class="sub">${text}</p>` : ''}<div class="sp"></div>${btn}</section>`;
   const inv = (act, t) => `<button class="btn inv" data-act="${act}">${t}</button>`;
-  function poster(r, cls = '') {
+  function poster(r, stacked = false) {
     const left = T.leftOf(r, now()), over = now() >= r.closes, host = r.role === 'host', id = esc(r.id);
     const who = host ? 'You’re the host' : `by ${esc(r.host || 'a Pi account')}`;
-    return `<article class="po ${cls}" style="background:${esc(r.color)}" data-round="${id}">
+    return `<article class="po" style="background:${esc(r.color)}" data-round="${id}">
 <div class="sm"><span class="${left.hot ? 'soon' : ''}">${esc(left.text)}</span>${x44('r-more', 'More about this contest', 'dots', `data-id="${id}"`)}</div>
 <h2 class="q" data-size="${T.promptSize(r.prompt)}">${esc(r.prompt)}</h2>
+${stacked ? `<p class="pk" aria-hidden="true">${esc(r.prompt)}</p>` : ''}
 ${r.details ? `<button class="pdt" data-act="r-details" data-id="${id}" aria-label="Details"><span>${esc(r.details)}</span></button>` : ''}
 <div class="sp"></div>
 <div class="big">${T.prizeLine(r.prize)}</div>
@@ -57,7 +58,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const own = '<a class="po own" href="#/new">Open your own for 1 Pi</a>';
     let body, one = false;
     if (list.length === 1) { one = true; body = `<div class="solo">${poster(list[0])}${own}</div>`; }
-    else if (list.length) body = `<div class="deck" id="deck">${list.map((r) => poster(r)).join('')}${own}</div>`;
+    else if (list.length) body = `<div class="deck" id="deck">${list.map((r) => poster(r, true)).join('')}${own}</div>`;
     else if (rd.error) body = `<div class="solo">${dashed('Couldn’t load contests', '', inv('r-retry', 'Retry'))}</div>`;
     else if (!rd.fresh) body = '<div class="solo"><section class="po wait" role="status"><div class="sm"><span>Loading contests…</span></div></section></div>';
     else body = `<div class="solo">${dashed('No contests open right now', '', '<a class="btn inv" href="#/new">Open the first one for 1 Pi</a>')}</div>`;
@@ -86,7 +87,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
 <div class="sm"><span id="np-n"></span><button class="tx" data-act="n-details" ${lock}>${d.details ? 'Edit details' : 'Add details'}</button></div>
 <div class="prz"><span class="big" id="np-prize" aria-live="polite"></span><button class="btn o" data-step="-1" aria-label="Lower the prize" ${lock}>−</button><button class="btn o" data-step="1" aria-label="Raise the prize" ${lock}>+</button></div></section>
 <div class="npb"><div class="sws" role="radiogroup" aria-label="Color">${R.COLORS.map((c, i) => `<button class="sw" role="radio" data-color="${c}" aria-label="${COLOR_NAMES[i]}" ${lock}><i style="background:${c}"></i></button>`).join('')}</div>
-<div id="np-msg" class="note" aria-live="polite"></div><button class="btn" id="np-pay" data-act="n-pay"></button></div></div>`;
+<div id="np-msg" class="note" aria-live="polite"></div></div><div class="npp"><button class="btn" id="np-pay" data-act="n-pay"></button></div></div>`;
   }
   function syncNew() {
     const btn = document.getElementById('np-pay');
@@ -188,7 +189,36 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     if (d && f > 28) down(28); // a wide word, not height
     if (q.scrollWidth > q.clientWidth) q.style.overflowWrap = 'anywhere';
   }
-  function fit() { for (const po of $app.querySelectorAll('.po')) fitPoster(po); syncNew(); syncLine(); }
+  // The poster waiting below shows its prompt small, in whole lines, inside the strip that shows.
+  // As it comes up, the small words fade out and the big ones fade in.
+  function fitPeek(el) {
+    for (const pk of el.querySelectorAll('.pk')) {
+      const po = pk.parentElement, sm = po.firstElementChild, top = sm.offsetTop + sm.offsetHeight, strip = el.clientHeight - po.offsetHeight - 10;
+      const gap = strip < 100 ? 6 : 10, room = strip - top - gap - 6;
+      pk.style.cssText = `top:${top + gap}px`;
+      if (HANGUL.test(pk.textContent)) pk.style.wordBreak = 'keep-all';
+      let f = 44;
+      const set = () => { pk.style.fontSize = `${f}px`; };
+      for (set(); f > 24 && (pk.scrollWidth > pk.clientWidth || pk.offsetHeight > room); set()) f -= 2;
+      if (pk.scrollWidth > pk.clientWidth) pk.style.overflowWrap = 'anywhere';
+      const lines = Math.floor(room / (f * 0.98));
+      if (pk.offsetHeight > room) pk.style.cssText += lines > 0 ? `;-webkit-line-clamp:${lines};display:-webkit-box` : ';visibility:hidden';
+    }
+    showPeek(el);
+  }
+  function showPeek(el) {
+    const ramp = (v) => String(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
+    for (const po of el.querySelectorAll('article')) {
+      const t = (po.offsetTop - el.offsetTop - el.scrollTop) / (po.offsetHeight + 10); // 1 waiting below, 0 in place
+      po.style.setProperty('--small', ramp((t - 0.82) / 0.14)); po.style.setProperty('--large', ramp((0.82 - t) / 0.2));
+    }
+  }
+  function fit() {
+    for (const po of $app.querySelectorAll('.po')) fitPoster(po);
+    const el = document.getElementById('deck');
+    if (el) fitPeek(el);
+    syncNew(); syncLine();
+  }
 
   // The height without the on-screen keyboard.
   const vv = window.visualViewport;
@@ -209,7 +239,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     if (route.name === 'round') load1(route.id);
     fit();
     const el = document.getElementById('deck');
-    if (el) { el.scrollTop = rd.deckY; el.addEventListener('scroll', () => { rd.deckY = el.scrollTop; }, { passive: true }); }
+    if (el) { el.scrollTop = rd.deckY; showPeek(el); el.addEventListener('scroll', () => { rd.deckY = el.scrollTop; showPeek(el); }, { passive: true }); }
     const ta = $app.querySelector('textarea');
     ta?.addEventListener('scroll', () => fade(ta), { passive: true });
   }

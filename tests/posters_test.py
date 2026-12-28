@@ -53,6 +53,12 @@ for (const e of document.querySelectorAll('.pg button,.pg a')) { const r = e.get
 return bad }"""
 
 
+# The poster waiting below: its words are whole lines inside the strip that shows, never cut by the edge.
+PEEK = """() => { const k = document.getElementById('deck').getBoundingClientRect(), a = [...document.querySelectorAll('article')].find(e => e.getBoundingClientRect().top > k.top + 5);
+if (!a) return null; const seen = [...a.querySelectorAll('h2,.pk,.pdt')].filter(e => +getComputedStyle(e).opacity > 0 && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().height && e.getBoundingClientRect().top < k.bottom);
+return { strip: k.bottom - a.getBoundingClientRect().top, seen: seen.map(e => ({ size: parseFloat(getComputedStyle(e).fontSize), over: e.getBoundingClientRect().bottom - k.bottom, wide: e.scrollWidth - e.clientWidth, text: e.textContent })) } }"""
+
+
 async def look(p, name, eng):
     await p.wait_for_timeout(260)
     os.makedirs(SHOTS, exist_ok=True)
@@ -67,6 +73,10 @@ async def looks(b, eng, only=None):
             c, p = await mk(b, '&rounds=one', w, h, theme); await look(p, '1-first-day', eng); await done(c, p, 'first day')
             c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('No contests open right now' in await T(p), 'empty words'); await done(c, p, 'none')
             c, p = await mk(b, '', w, h, theme); await look(p, '2-home', eng)
+            for q in (None, LONG_Q, WORD, '우리 동네 버스 정류장에 붙일 한 줄을 지어 주세요'):
+                if q: await p.evaluate("q => { for (const e of document.querySelectorAll('[data-round=r-sample-cart] h2,[data-round=r-sample-cart] .pk')) e.textContent = q; dispatchEvent(new Event('resize')) }", q); await p.wait_for_timeout(150)
+                k = await p.evaluate(PEEK); ck(k and all(e['over'] <= 0 and e['wide'] <= 1 for e in k['seen']) and (k['strip'] < 70 or len(k['seen']) == 1), f'{eng} {p.tag}: next poster is not cut {k}')
+                if not q and h == 844: ck(k['seen'][0]['size'] == 44, f'{eng} {p.tag}: 44 as in the mockup {k}')
             await p.evaluate("document.getElementById('deck').scrollTop = 99999"); await p.wait_for_timeout(500); await look(p, '2-home-end', eng)
             await p.goto(f'{BASE}?demo=1&theme={theme}#/r/r-sample-cart'); await p.wait_for_selector('.pdt'); await look(p, '3-one', eng)
             await p.click('[data-act=r-write]'); await look(p, '4-write-empty', eng)
@@ -77,6 +87,9 @@ async def looks(b, eng, only=None):
             size = await p.evaluate("parseFloat(getComputedStyle(document.getElementById('line')).fontSize)"); ck(size >= 28, f'{p.tag}: never under 28 ({size})')
             await p.set_viewport_size({'width': w, 'height': h})
             await p.goto(f'{BASE}?demo=1&theme={theme}#/new'); await p.wait_for_selector('#np-prompt'); await look(p, '5-new-empty', eng)
+            await p.set_viewport_size({'width': w, 'height': h - (210 if w < 360 else 300)}); await p.fill('#np-prompt', 'Caption this: a cat in a meeting'); await p.wait_for_timeout(250)
+            r = await p.evaluate("(() => { const b = document.getElementById('np-pay'), r = b.getBoundingClientRect(), q = document.getElementById('np-prompt').getBoundingClientRect(); return [innerHeight - r.bottom, document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b, q.top, r.top] })()")
+            ck(r[0] >= 0 and r[1] and 0 <= r[2] < r[3] - 28, f'{eng} {p.tag}: pay button above the keyboard {r}'); await look(p, '5-new-keyboard', eng); await p.set_viewport_size({'width': w, 'height': h})
             for name, text in (('cat', 'Caption this: a cat in a meeting'), ('80', LONG_Q), ('ko', '우리 동네 버스 정류장에 붙일 한 줄을 지어 주세요')):
                 await p.fill('#np-prompt', text); await look(p, f'5-new-{name}', eng)
             await p.click('[data-act=n-details]'); await p.fill('#np-details', (LONG + ' ') * 3); await look(p, '6-details', eng)
@@ -93,7 +106,7 @@ async def home(b, eng):
     # what is scrolled to stays after a visit elsewhere
     await p.evaluate("document.getElementById('deck').scrollTop = document.querySelectorAll('article')[2].offsetTop - document.getElementById('deck').offsetTop"); await p.wait_for_timeout(500)
     top = "[...document.querySelectorAll('article')].find(e => e.getBoundingClientRect().top >= 0).dataset.round"
-    ck(await p.evaluate(top) == 'r-sample-club', 'snapped to the third'); await p.click('[data-round=r-sample-club] [data-act=r-write]'); ck(await H(p) == '#/write/r-sample-club', 'write opens'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); await p.wait_for_timeout(200)
+    ck(await p.evaluate(top) == 'r-sample-club', 'snapped to the third'); ck(await p.evaluate("(() => { const a = document.querySelector('[data-round=r-sample-club]'); return getComputedStyle(a.querySelector('h2')).opacity + getComputedStyle(a.querySelector('.pk')).opacity })()") == '10', 'arrived: the big words only'); await p.click('[data-round=r-sample-club] [data-act=r-write]'); ck(await H(p) == '#/write/r-sample-club', 'write opens'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); await p.wait_for_timeout(200)
     ck(await p.evaluate(top) == 'r-sample-club', 'back at the same poster'); await done(c, p, 'home')
     # signed out, offline: old list with a line, and nothing at all
     c, p = await mk(b); await p.goto(f'{BASE}?demo=1&offline=1'); await p.wait_for_selector('text=Offline. Showing contests from'); ck(await p.locator('article').count() == 4, 'offline keeps the posters'); await look(p, '7-offline', eng); await done(c, p, 'offline')

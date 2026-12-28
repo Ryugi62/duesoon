@@ -185,6 +185,8 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .deck{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:max(0px,var(--peek) - 58px)}
 .deck::-webkit-scrollbar{display:none}
 .deck>article{height:calc(100% - 10px - min(58px,var(--peek)));margin-bottom:10px;scroll-snap-align:start;scroll-snap-stop:always}
+.deck .q,.deck .pdt{opacity:var(--large,1)}
+.pk{position:absolute;left:20px;right:20px;opacity:var(--small,0);pointer-events:none;overflow:hidden;-webkit-box-orient:vertical;font-family:var(--poster);font-weight:800;letter-spacing:-.035em;line-height:.98;text-wrap:balance}
 .hfoot{height:68px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:15px;font-weight:600;white-space:nowrap}
 .hfoot a{min-height:44px;display:inline-flex;align-items:center}
 .hfoot .ac{color:var(--ac)}
@@ -214,9 +216,12 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .prz{display:flex;align-items:center;gap:8px;margin-top:10px}
 .prz .big{flex:1;min-width:0}
 .po .prz .btn{width:44px;height:44px;font-size:20px;flex:none;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.npb{flex:none;padding:10px 16px calc(16px + env(safe-area-inset-bottom))}
-.npb .btn{height:50px}
-.npb .note{margin:8px 0 12px}
+.np{scroll-padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.npb{flex:none;padding:10px 16px 0}
+/* stays above the phone keyboard while the rest scrolls under it */
+.npp{flex:none;position:sticky;bottom:0;z-index:1;background:var(--bg);padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
+.npp .btn{height:50px}
+.npb .note{margin:8px 0 4px}
 .npb .note b{display:block;font-size:15px;color:var(--tx)}
 .sws{display:flex;position:relative;left:-6px}
 .sw{width:44px;height:44px;display:grid;place-items:center}
@@ -235,4 +240,4 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .opt{display:flex;align-items:center;gap:12px;width:100%;height:48px;font-weight:500}
 .rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--mut);flex:none}
 [aria-checked=true]>.rd{border:7px solid var(--ac)}
-@media (max-width:359px){.po{padding:16px}.own{padding:14px 16px}.two{gap:14px;font-size:16px}.hfoot{padding:0 14px;font-size:14px}.top b{font-size:16px}}
+@media (max-width:359px){.po{padding:16px}.pk{left:16px;right:16px}.own{padding:14px 16px}.two{gap:14px;font-size:16px}.hfoot{padding:0 14px;font-size:14px}.top b{font-size:16px}}

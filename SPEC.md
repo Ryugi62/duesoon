@@ -81,6 +81,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - B12 Opening: a draft survives reload, cancel and failure, and is cleared only when its contest is open. Paid and not saved yet: no pay button, also after reload.
 - B13 Writing: the poster fills the screen and the cursor is in it within 100 ms. Words are kept until sent (reload, failure, closed meanwhile). An earlier line is replaced only after saying so. Under a phone keyboard only the text box gives way; letters stop shrinking at 28.
 - B14 Text never leaves a poster and no button leaves it, at 390, 320 and 520 wide and down to 540 high, English, Korean and one long word.
+- B15 The poster waiting below shows its prompt small (44 down to 24) in whole lines inside the strip that shows; the big words fade in as it comes up. When opening a contest, the pay button stays above the phone keyboard.
 - Not built yet: `#/results` and `#/mine` say so.
 
 ## 5. UI acceptance

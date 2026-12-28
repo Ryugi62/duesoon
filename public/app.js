@@ -466,7 +466,7 @@ function toast(text, action, ms) {
   el.innerHTML = `<span>${esc(text)}</span>${action ? `<button class="lnk" id="toast-act">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('#toast-act').onclick = () => { hideToast(); action.run(); };
   // Sit just above whatever is fixed at the bottom (tab bar, action bar, or both).
-  const tops = [...document.querySelectorAll('.nav,.bar,.hfoot,.npb')].map((x) => x.getBoundingClientRect().top);
+  const tops = [...document.querySelectorAll('.nav,.bar,.hfoot,.npb,.npp')].map((x) => x.getBoundingClientRect().top);
   el.style.bottom = `${(tops.length ? innerHeight - Math.min(...tops) : 0) + 12}px`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastT);
