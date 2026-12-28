@@ -79,7 +79,7 @@ The list of contests on other sites (A items below) is kept in the code and swit
 - B10 The first screen shows open contests as posters, one at a time, soonest closing first, mine last; the one I just opened comes first. Words, sizes and order live in `core/round-text.js`. A late answer never moves the poster someone is looking at.
 - B11 Contests on other sites live at `#/elsewhere`; their list is read only when that place is opened.
 - B12 Opening: a draft survives reload, cancel and failure, and is cleared only when its contest is open. Paid and not saved yet: no pay button, also after reload.
-- B13 Writing: the poster fills the screen and the cursor is in it within 100 ms. Words are kept until sent (reload, failure, closed meanwhile). An earlier line is replaced only after saying so. Under a phone keyboard only the text box gives way; letters stop shrinking at 28.
+- B13 Writing: the poster fills the screen and the cursor is in it within 100 ms. Words are kept until sent (reload, failure, closed meanwhile). An earlier line is replaced only after saying so. Under a phone keyboard only the text box gives way; what is being typed stops shrinking at 28.
 - B14 Text never leaves a poster and no button leaves it, at 390, 320 and 520 wide and down to 540 high, English, Korean and one long word.
 - A26 The third tab at `#/elsewhere` says Add a link, its page Add a contest link: for contests held on another site. Run one in Duesoon instead leads to `#/new`.
 - B16 With two or more open contests nothing follows the last poster and it fills the list from edge to edge. With one, the dashed Open your own box stays under it and Open one is hidden.
@@ -97,6 +97,7 @@ The list of contests on other sites (A items below) is kept in the code and swit
 - B26 `#/results` calls contests without a pick Not picked yet, and 7 days after closing their row says Waiting for the host to pick, like the contest itself. The owner of something hidden taps Ask us to check again.
 - B27 After my review of a contest is posted, or was read on its reviews page, the Reviews row says Read, not Write one. Opening the app anew keeps it: `GET round` tells someone who entered a closed contest whether they reviewed it (`reviewed`, one file read, left out if that read fails).
 - B28 The question at the top of a card (prize I wait for, result, pick, Mine, hidden, nobody wrote) opens in full, as The whole question, by a tap (44 high) or Enter or Space, only while it is cut there. One that fits stays plain words. The ··· and Details sheets show their title whole.
+- B29 A long question on an open or just closed contest shrinks as in the rules above to 28, then to 22, then to whole lines and …; the button stays on the poster at any width from 320 and any height from 540, in any script, spaces or not. Cut, it opens in full, as The whole question, by a tap, Enter or Space, and is still a heading; a cut picked line opens the same way.
 - B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
 - The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
 

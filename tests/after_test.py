@@ -210,6 +210,50 @@ def whole(w, h, theme):
     return run
 
 
+LONG80 = {'ko': KO80[:80], 'nospace': '가나다라마바사아자차' * 8, 'zh': '为我们学校门口的小图书馆起一个名字吧' * 4 + '谢谢大家', 'en': Q80, 'wide': 'W' * 80, 'short': 'Name my coffee cart'}
+# Every poster with its size, how far its last thing (the button) is past the inner edge, and whether it is cut.
+FITS = """() => [...document.querySelectorAll('article.po')].map(a => { const h = a.querySelector('.q'), t = h.querySelector('.qt') || h, r = a.getBoundingClientRect(), z = a.lastElementChild;
+return { id: a.dataset.round, f: parseFloat(getComputedStyle(h).fontSize), out: Math.round(z.getBoundingClientRect().bottom - r.bottom + parseFloat(getComputedStyle(a).paddingBottom)), end: z.textContent, tag: h.tagName, role: t.getAttribute('role'), hidden: t.scrollHeight > t.clientHeight + parseFloat(getComputedStyle(h).fontSize) / 2, cut: h.classList.contains('cut'), wide: t.scrollWidth - t.clientWidth } })"""
+
+
+LONG_SIZES = ((320, 640), (320, 568), (320, 540), (360, 640), (360, 740), (390, 664), (390, 844), (520, 736))
+
+
+async def long(b, eng, w, h):
+    """However long the question of an open contest is, the button stays on the poster; what is cut opens in full."""
+    files, more = {}, 'The stop is in front of the school gate and three hundred people pass it every day, most of them on the way home.'
+    for i, (k, q) in enumerate(LONG80.items()):
+        for who, kw in (('guest', {}), ('host', dict(host=ME, host_name=NAME))):
+            for d in ('', more): files.update(contest(f'r-{k}-{who}{"-d" if d else ""}', prompt=q, details=d, closes=2 + i / 10, **kw))
+        files.update(contest(f'r-{k}-shut', prompt=q, closes=-1, lines=MADE))
+    theme = 'light' if w == 360 else 'dark'; c, p = await mk(b, files, '', w, h, theme); at = f'{eng} {w}x{h}'; await look(p, 'long-home', eng); cuts = 0
+    for where in ['home'] + [f'r-{k}-{x}' for k in LONG80 for x in ('guest', 'guest-d', 'host', 'shut')]:
+        if where != 'home': await p.evaluate('h => { location.hash = h }', f'#/r/{where}'); await p.wait_for_selector(f'.solo [data-round={where}]'); await p.wait_for_timeout(60)
+        all_ = await p.evaluate(FITS); ck(len(all_) == (len(LONG80) * 4 + 4 if where == 'home' else 1), f'{at} {where}: posters {len(all_)}')
+        for m in all_:
+            tag = f'{at} {where} {m["id"]}'
+            if '--print' in sys.argv: print(tag, m['f'], m['out'], 'cut' if m['cut'] else 'whole')
+            ck(m['out'] <= 0 and m['wide'] <= 1 and m['f'] >= 22, f'{tag}: inside {m}'); ck(m['hidden'] == m['cut'] == (m['role'] == 'button') and m['tag'] == 'H2', f'{tag}: pressed only when cut {m}')
+            ck(not m['cut'] or m['f'] == 22, f'{tag}: 22 before it is cut {m}')
+        for m in all_:
+            if where == 'home' and not (m['cut'] or m['id'] == 'r-short-guest'): continue
+            tag = f'{at} {where} {m["id"]}'; q = LONG80[m['id'].split('-')[1]]; spot = f'[data-round={m["id"]}] h2'
+            if where == 'home': await p.evaluate("id => { const d = document.getElementById('deck'); d.scrollTop = document.querySelector(`[data-round=${id}]`).offsetTop - d.offsetTop }", m['id']); await p.wait_for_timeout(350)
+            box = await p.locator(spot).bounding_box(); await p.touchscreen.tap(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2); await p.wait_for_timeout(80); n = await p.locator('.sheet.open').count()
+            ck(n == m['cut'], f'{tag}: a tap opens it only when cut')
+            if not m['cut'] or not n: continue
+            cuts += 1; ck(await p.evaluate(WHOLE) == ['The whole question', True] and await T(p, '.sheet .scrolls') == q, f'{tag}: all of it')
+            if cuts == 1: await look(p, 'long-whole', eng)
+            await p.keyboard.press('Escape'); await p.wait_for_timeout(80)
+            for key in ('Enter', ' '):
+                ck(await p.evaluate("document.activeElement.matches('.qt')"), f'{tag}: focus is on the question')
+                if cuts == 1 and key == 'Enter': await look(p, 'long-focus', eng)
+                await p.keyboard.press(key); await p.wait_for_timeout(80); ck(await p.locator('.sheet.open').count() == 1, f'{tag}: opens by {key!r}'); await p.keyboard.press('Escape'); await p.wait_for_timeout(80)
+            await p.wait_for_selector('.sheet', state='detached')
+    if '--print' in sys.argv: print(at, 'opened', cuts)
+    await done(c, p, at)
+
+
 async def flow(b, eng):
     """In the demo, one person can go all the way: open, skip, pick, sent, received; and write, skip, win, got it, review."""
     c, p = await mk(b, {}, '#/new', user=False); await p.fill('#np-prompt', 'Name our reading group'); await p.click('#np-pay'); await signin(p); await p.wait_for_selector('#toast.show >> text=Your contest is open.'); await p.wait_for_timeout(400)
@@ -241,4 +285,4 @@ async def looks(b, eng, size):
 
 
 if __name__ == '__main__':
-    asyncio.run(P.main({'host': host, 'winner': winner, 'others': others, 'reviews': reviews, **{f'whole{w}{t}': whole(w, h, t) for w, h in ((390, 844), (320, 640)) for t in ('dark', 'light')}, 'flow': flow, 'looks': looks}))
+    asyncio.run(P.main({'host': host, 'winner': winner, 'others': others, 'reviews': reviews, **{f'long{w}x{h}': (lambda b, eng, w=w, h=h: long(b, eng, w, h)) for w, h in LONG_SIZES}, **{f'whole{w}{t}': whole(w, h, t) for w, h in ((390, 844), (320, 640)) for t in ('dark', 'light')}, 'flow': flow, 'looks': looks}))

@@ -55,6 +55,8 @@ export function createRounds(x) {
   // ---------- parts ----------
   // The question at the top of a card. Cut there, it opens in full (markCut); one that fits is plain words.
   const question = (r, cls = '') => `<span class="pq" data-id="${esc(r.id)}"><span class="${cls}">${esc(r.prompt)}</span></span>`;
+  // Big words. Only when cut do they turn into a button inside the heading (pressable).
+  const words = (t) => `<span class="qt">${esc(t)}</span>`;
   const DEMO_WORDS = 'Demo wallet and sample contests. No real Pi.';
   // Demo only: a way past the closing day for a contest you opened or wrote in.
   function skippable(id) {
@@ -77,7 +79,7 @@ export function createRounds(x) {
     const who = host ? 'You’re the host' : `by ${esc(r.host || 'a Pi account')}`;
     return `<article class="po" style="background:${esc(r.color)}" data-round="${id}">
 <div class="sm"><span class="${left.hot ? 'soon' : ''}">${esc(left.text)}</span>${x44('r-more', 'More about this contest', 'dots', `data-id="${id}"`)}</div>
-<h2 class="q" data-size="${T.promptSize(r.prompt)}">${esc(r.prompt)}</h2>
+<h2 class="q" data-size="${T.promptSize(r.prompt)}">${words(r.prompt)}</h2>
 ${stacked ? `<p class="pk" aria-hidden="true">${esc(r.prompt)}</p>` : ''}
 ${r.details ? `<button class="pdt" data-act="r-details" data-id="${id}" aria-label="Details"><span>${esc(r.details)}</span></button>` : ''}
 <div class="sp"></div>
@@ -108,7 +110,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
   const nl = (t) => `${t}\n`;
   const topBar = (title = '', right = '') => `${strip()}<header class="top bare">${x44('back', 'Back', 'bk')}${title ? `<b>${title}</b>` : ''}<div class="sp"></div>${right}</header>`;
   const dots = (r) => x44('r-menu', 'More', 'dots', `data-id="${esc(r.id)}"`);
-  const won = (text, size, cls = '') => `<h2 class="q won ${cls}" data-size="${size}">${esc(text ?? 'Hidden after reports')}</h2>`;
+  const won = (text, size, cls = '') => `<h2 class="q won ${cls}" data-size="${size}">${words(text ?? 'Hidden after reports')}</h2>`;
   const BUSY = { 'r-wallet': 'Asking your wallet…', 'r-got': 'Saving…', 'r-notyet': 'Saving…', 'r-sent': 'Saving…', pick: 'Picking', appeal: 'Asking…' };
   const isBusy = (r, act) => rd.doing?.id === r.id && rd.doing.act === act;
   const press = (r, [act, text], cls = '') => `<button class="btn ${cls}" data-act="${act}" data-id="${esc(r.id)}" aria-disabled="${!!rd.doing}">${isBusy(r, act) ? BUSY[act] : esc(text)}</button>`;
@@ -137,7 +139,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm ${r.prize ? '' : 'two2'}">${question(r)}${right}</div>${won(r.picked.text, r.prize ? 84 : 72)}<div class="sm ln mt">${by}</div><div class="sp"></div>${end}</article></div>${a ? `<p class="note ft">${esc(tie(a.foot))}</p>` : under(r)}`;
   }
   function waitingPick(r) {
-    return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm"><span>${esc(tie(T.closedText(r, now())))}</span></div><h2 class="q" data-size="${T.promptSize(r.prompt)}">${esc(r.prompt)}</h2><div class="sp"></div><div class="ask">${tie(T.pickingText(r, now()))}</div><div class="sm ln w5">${tie(T.prizeShort(r.prize))} · by ${esc(r.host || 'a Pi account')}</div></article></div>${under(r)}`;
+    return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm"><span>${esc(tie(T.closedText(r, now())))}</span></div><h2 class="q" data-size="${T.promptSize(r.prompt)}">${words(r.prompt)}</h2><div class="sp"></div><div class="ask">${tie(T.pickingText(r, now()))}</div><div class="sm ln w5">${tie(T.prizeShort(r.prize))} · by ${esc(r.host || 'a Pi account')}</div></article></div>${under(r)}`;
   }
   function nobody(r) {
     if (r.role !== 'host') return topBar() + `<div class="solo last">${dashed('Nobody wrote in', esc(r.prompt), '<a class="btn inv" href="#/">See what’s open</a>')}</div>`;
@@ -359,13 +361,13 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     fade(ta);
   }
   const fade = (ta) => ta.classList.toggle('faded', ta.scrollTop > 2);
-  // Prompt on a poster: 36 → details on one line → 28 → details become a word next to the host.
+  // Prompt on a poster: 36 → details on one line → 28 → details become a word next to the host → 22 → whole lines and ….
   function fitPoster(po) {
     fitNames(po);
     if (po.querySelector('.won')) return fitWon(po);
     const q = po.querySelector('.q'), d = po.querySelector('.pdt');
     if (!q || q.tagName === 'TEXTAREA') return;
-    q.style.cssText = ''; d?.classList.remove('one', 'no');
+    uncut(q); d?.classList.remove('one', 'no');
     for (const e of [q, d]) if (e && HANGUL.test(e.textContent)) e.style.wordBreak = 'keep-all';
     const pad = parseFloat(getComputedStyle(po).paddingBottom);
     const over = () => q.scrollWidth > q.clientWidth || tall();
@@ -376,6 +378,30 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     if (d && tall()) { d.classList.add('one'); down(28); if (tall()) d.classList.add('no'); }
     if (d && f > 28) down(28); // a wide word, not height
     if (q.scrollWidth > q.clientWidth) q.style.overflowWrap = 'anywhere';
+    // Breaking a wide word adds lines, so the height is measured again from here on.
+    if (d && tall()) d.classList.add('one');
+    if (d && tall()) d.classList.add('no');
+    if (!tall()) return;
+    q.style.lineHeight = '1.08'; q.style.letterSpacing = '-.02em';
+    while (f > 22 && tall()) { f -= 2; q.style.fontSize = `${f}px`; }
+    if (tall()) cutTo(q, f, tall, 'r-question');
+  }
+  // The end of every fit: whole lines and …, and all of it by a tap or the keyboard.
+  function uncut(q) {
+    q.style.cssText = ''; q.classList.remove('cut');
+    const t = q.querySelector('.qt');
+    if (t) { t.style.cssText = ''; pressable(t, false); }
+  }
+  function cutTo(q, f, tall, act, lines = 0) {
+    const t = q.querySelector('.qt');
+    if (!t) return;
+    q.style.lineHeight = '1.16'; q.classList.add('cut');
+    let n = lines || Math.ceil(q.offsetHeight / (f * 1.16));
+    for (t.style.webkitLineClamp = n; !lines && n > 1 && tall(); t.style.webkitLineClamp = n) n--;
+    pressable(t, !t.closest('a'), act);
+  }
+  function pressable(el, on, act) {
+    for (const [k, v] of [['role', 'button'], ['tabindex', '0'], ['aria-haspopup', 'dialog'], ['data-act', act]]) if (on) el.setAttribute(k, v); else el.removeAttribute(k);
   }
   // Names are never cut: big words with a name in them shrink to 20, then the name breaks.
   function fitNames(po) {
@@ -390,7 +416,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   function fitWon(po) {
     const q = po.querySelector('.won'), ask = po.querySelector('.ask'), lst = q.classList.contains('lst');
     if (!q.clientWidth) return;
-    q.style.cssText = ''; q.classList.remove('cut');
+    uncut(q);
     if (HANGUL.test(q.textContent)) q.style.wordBreak = 'keep-all';
     const pad = parseFloat(getComputedStyle(po).paddingBottom);
     const tall = () => (lst ? q.offsetHeight > 140 : po.lastElementChild.getBoundingClientRect().bottom > po.getBoundingClientRect().bottom - pad + 0.5);
@@ -399,15 +425,12 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     for (set(); f > 22 && (q.scrollWidth > q.clientWidth || tall()); set()) f -= 2;
     if (q.scrollWidth > q.clientWidth) q.style.overflowWrap = 'anywhere';
     if (ask && !lst) for (let a = parseFloat(getComputedStyle(ask).fontSize); a > 20 && tall();) { a -= 2; ask.style.fontSize = `${a}px`; }
-    if (!tall()) return;
-    q.style.lineHeight = '1.16'; q.classList.add('cut');
-    let n = lst ? 5 : Math.ceil(q.offsetHeight / (f * 1.16));
-    for (q.style.webkitLineClamp = n; !lst && n > 1 && tall(); q.style.webkitLineClamp = n) n--;
+    if (tall()) cutTo(q, f, tall, 'r-line', lst ? 5 : 0);
   }
   // Only words that really are cut can be pressed. Measured again whenever the screen is drawn or changes size.
   function markCut(q) {
-    const t = q.firstElementChild, cut = t.scrollWidth > t.clientWidth || t.scrollHeight > t.clientHeight + 1;
-    for (const [k, v] of [['role', 'button'], ['tabindex', '0'], ['aria-haspopup', 'dialog'], ['data-act', 'r-question']]) if (cut) q.setAttribute(k, v); else q.removeAttribute(k);
+    const t = q.firstElementChild;
+    pressable(q, t.scrollWidth > t.clientWidth || t.scrollHeight > t.clientHeight + 1, 'r-question');
   }
   // Only the lines near the one on screen are measured: there can be a thousand.
   function fitPick() {
@@ -445,8 +468,9 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
       const set = () => { pk.style.fontSize = `${f}px`; };
       for (set(); f > 24 && (pk.scrollWidth > pk.clientWidth || pk.offsetHeight > room); set()) f -= 2;
       if (pk.scrollWidth > pk.clientWidth) pk.style.overflowWrap = 'anywhere';
-      const lines = Math.floor(room / (f * 0.98));
-      if (pk.offsetHeight > room) pk.style.cssText += lines > 0 ? `;-webkit-line-clamp:${lines};display:-webkit-box` : ';visibility:hidden';
+      if (pk.offsetHeight <= room) continue;
+      const lh = room < f * 1.16 ? 0.98 : 1.16, lines = Math.floor(room / (f * lh)); // tighter, the top of the next line shows under the …
+      pk.style.lineHeight = lh; pk.style.cssText += lines > 0 ? `;-webkit-line-clamp:${lines};display:-webkit-box` : ';visibility:hidden';
     }
     showPeek(el);
   }
@@ -774,7 +798,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   const acts = {
     'r-write': (t) => openWriter(t.dataset.id, t), 'r-submit': submit, 'r-details': (t) => details(t.dataset.id), 'r-more': (t) => more(t.dataset.id),
     'r-share': (t) => share(t.dataset.id), 'r-report': (t) => reportSheet(t.dataset.id, t.dataset.e), 'r-report-go': (t) => sendReport(t.dataset.id, t.dataset.e),
-    'r-question': (t) => { const { prompt } = find(t.dataset.id); whole('The whole question', prompt, kr(prompt)); },
+    'r-question': (t) => whole('The whole question', t.textContent, kr(t.textContent)), 'r-line': (t) => whole('The whole line', t.textContent),
     'r-menu': (t) => menu(t.dataset.id), 'r-all': (t) => x.push(`#/r/${t.dataset.id}/all`), 'r-reviews': (t) => x.push(`#/r/${t.dataset.id}/reviews`),
     'p-ask': (t) => askPick(t.dataset.id), 'p-go': (t) => pick(t.dataset.id, t.dataset.e), 'p-next': () => movePick(1),
     'r-wallet': (t) => wallet(t.dataset.id), 'r-copy': (t) => copyAddress(t.dataset.id), 'r-sent': (t) => askSent(t.dataset.id), 'r-got': (t) => askGot(t.dataset.id), 'r-got-go': (t) => got(t.dataset.id),
@@ -790,10 +814,10 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
       rd.sel[id] = p.dataset.pick;
       for (const b of $app.querySelectorAll('[data-pick]')) b.setAttribute('aria-checked', String(b === p));
       document.getElementById('pl-btn').textContent = `Pick “${selected(find(id)).text}”`;
-    } else if (e.target.closest('.won.cut') && !e.target.closest('a')) whole('The whole line', e.target.closest('.won.cut').textContent);
+    }
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.pq[role=button]')) { e.preventDefault(); e.target.click(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.pq[role=button],.qt[role=button]')) { e.preventDefault(); e.target.click(); return; }
     const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (by && document.getElementById('px') && !x.sheetOpen()) { e.preventDefault(); movePick(by); }
   });

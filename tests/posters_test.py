@@ -82,7 +82,7 @@ async def looks(b, eng, size):
             c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('One line can win a prize in Pi' in await T(p), 'empty words'); await done(c, p, 'none')
             c, p = await mk(b, '', w, h, theme); await look(p, '2-home', eng)
             for q in (None, LONG_Q, WORD, '우리 동네 버스 정류장에 붙일 한 줄을 지어 주세요'):
-                if q: await p.evaluate("q => { for (const e of document.querySelectorAll('[data-round=r-sample-cart] h2,[data-round=r-sample-cart] .pk')) e.textContent = q; dispatchEvent(new Event('resize')) }", q); await p.wait_for_timeout(150)
+                if q: await p.evaluate("q => { for (const e of document.querySelectorAll('[data-round=r-sample-cart] h2 .qt,[data-round=r-sample-cart] .pk')) e.textContent = q; dispatchEvent(new Event('resize')) }", q); await p.wait_for_timeout(150)
                 k = await p.evaluate(PEEK); ck(k and all(e['over'] <= 0 and e['wide'] <= 1 for e in k['seen']) and (k['strip'] < 70 or len(k['seen']) == 1), f'{eng} {p.tag}: next poster is not cut {k}')
                 if not q and h == 844: ck(k['seen'][0]['size'] == 44, f'{eng} {p.tag}: 44 as in the mockup {k}')
             for i in (1, 2):

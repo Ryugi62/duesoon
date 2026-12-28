@@ -212,7 +212,9 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .sm.two2 .pq>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .pq[role]{cursor:pointer}
 .sm .pq[role]:after{content:"";position:absolute;inset:-12px 0}
-.won.cut{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.qt{display:block}
+.cut>.qt{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.qt[role]{cursor:pointer}
 .acts{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .front .acts{flex-direction:row}
 .front .acts .btn:first-child{flex:1.5}
