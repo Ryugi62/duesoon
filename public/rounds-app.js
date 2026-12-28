@@ -119,7 +119,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
   function under(r) {
     const all = r.entries, rest = (all || []).filter((e) => e.id !== r.picked?.entryId), n = r.count - (r.picked && !r.picked.hidden ? 1 : 0), id = esc(r.id);
     const words = r.picked ? 'Other entries' : 'Entries';
-    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}${T.reviewsShown(r, now()) ? `<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) ? 'Write one' : 'Read'} ›</span></a>` : ''}</div>`;
+    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}${T.reviewsShown(r, now()) ? `<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) && !S.reviews[id]?.list?.some((v) => v.mine) ? 'Write one' : 'Read'} ›</span></a>` : ''}</div>`;
   }
   // The step between host and winner. While there is one, it takes the place of the rows under the poster.
   const askOf = (r) => (!r.picked || !r.prize ? null : r.role === 'host' ? T.hostAsk(r, now()) : r.role === 'winner' ? T.winnerAsk(r, now()) : null);

@@ -95,6 +95,7 @@ The list of contests on other sites (A items below) is kept in the code and swit
 - B24 A review of a contest held here asks for stars and words. Only the winner of a prize is also asked Did your prize come on time? (Yes or No). Nobody is asked about replies. What is not asked is stored as `na`, by the server too; someone picked after writing a review is asked about the prize when editing it.
 - B25 The Reviews row shows once a line is picked, or 7 days after closing without a pick. Where Entries and Reviews rows are under the poster, the ··· menu leaves both out; while host and winner have a step there, the menu has them.
 - B26 `#/results` calls contests without a pick Not picked yet, and 7 days after closing their row says Waiting for the host to pick, like the contest itself. The owner of something hidden taps Ask us to check again.
+- B27 After my review of a contest is posted, or was read on its reviews page, the Reviews row says Read, not Write one.
 - B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
 - The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
 
