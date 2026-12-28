@@ -1,6 +1,7 @@
 """Flows people walk and ways they slip: double taps, lost answers, Back, keyboard, reading reviews.
 
-Usage: python3 tests/flow_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--only name,name]
+Usage: python3 tests/flow_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--only name,name] [--patience N]
+--patience multiplies every wait limit, for a machine busy with other work.
 """
 import asyncio, sys, os, json
 from playwright.async_api import async_playwright
@@ -9,13 +10,14 @@ arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
 BASE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else 'http://localhost:8817/'
 SHOTS, ENGINES, ONLY = arg('--shots', 'tests/shots'), arg('--engines', 'chromium,webkit').split(','), arg('--only', '')
 CID = 'sample-hack-day'
+SLOW = float(arg('--patience', '1'))
 fails, count = [], 0
 
 
 async def mk(b, q='', w=390, h=844, touch=True, theme='dark', hash=''):
     c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=touch, color_scheme=theme)
     p = await c.new_page(); p.errs = []; p.tag = f'{w} {theme}'
-    p.set_default_timeout(7000)
+    p.set_default_timeout(7000 * SLOW)
     p.on('pageerror', lambda e: p.errs.append(str(e)))
     await p.goto(f'{BASE}?demo=1&theme={theme}{q}{hash}'); await p.wait_for_selector('.top'); await p.wait_for_timeout(450)
     return c, p
@@ -334,7 +336,7 @@ async def run(b, eng):
                 ck(await paid(p) <= (1 if way == 'no-reload' else 0), f'{p.tag} paidonce {way}: no new payment ({await paid(p)})')
                 if way == 'explore': await shot(p, 'paidonce-post-tab')
                 await p.evaluate(UP)
-                try: await p.wait_for_selector('text=Your contest is live', timeout=20000); ck(True, '')
+                try: await p.wait_for_selector('text=Your contest is live', timeout=20000 * SLOW); ck(True, '')
                 except Exception: ck(False, f'{p.tag} paidonce {way}: goes live once the server is back')
                 await p.click('[data-nav="2"]'); await p.wait_for_timeout(300)
                 ck(await p.locator('#f-title').count() == 1, f'{p.tag} paidonce {way}: saved, so the Post tab is a new form')
