@@ -61,7 +61,7 @@ const account = () => (S.user
 // The second place: contests on other sites. Back leads to the contests inside the app.
 const topBar = () => `<header class="top"><a class="ic44" href="#/" aria-label="Back to Duesoon contests">${icon('bk')}</a><b>Contests elsewhere</b><div class="sp"></div>${account()}</header>`;
 function nav(i) {
-  const items = [['cmp', 'Explore', '#/elsewhere'], ['bm', 'Saved', '#/saved'], ['plus', 'Post', '#/post']];
+  const items = [['cmp', 'Explore', '#/elsewhere'], ['bm', 'Saved', '#/saved'], ['plus', 'Add a link', '#/post']];
   return `<nav class="nav" aria-label="Main">${items.map(([ic, t, h], k) => `<a href="${h}" data-nav="${k}" ${k === i ? 'aria-current="page"' : ''}>${icon(ic)}${t}</a>`).join('')}</nav>`;
 }
 const isSaved = (id) => !!S.state.saved[id];
@@ -257,11 +257,11 @@ function postPage() {
   const p = payView();
   const top = topBar();
   if (p?.view === 'confirming') return top + `<div class="ctr"><div class="spin" role="progressbar" aria-label="Confirming"></div><h2>Confirming your payment</h2><p>This takes a few seconds. Keep this screen open.</p></div>` + nav(2);
-  if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your contest is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><button class="btn" style="margin-bottom:10px" data-act="view-listing">View listing</button><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
+  if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your link is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><button class="btn" style="margin-bottom:10px" data-act="view-listing">View listing</button><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
   if (p?.view === 'queued') return top + `<div class="ctr"><h2>We got your payment</h2><p>Your listing will appear within 10 minutes.</p><a class="btn ghost" href="#/elsewhere">Back to Explore</a><div class="note" style="margin-top:10px">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
   if (p?.view === 'cancelled' || p?.view === 'failed') return top + `<div class="ctr"><h2>${p.view === 'cancelled' ? 'Payment cancelled' : "Payment didn't go through"}</h2><p>Nothing was charged. Your details are still here.</p><button class="btn" data-act="pay-retry">Try again</button></div>` + nav(2);
   const d = S.draft;
-  return top + `<div class="p" style="padding:16px 16px 12px"><h1>Post a contest</h1><p class="note" style="margin-top:4px">Shows in the list right away, marked Listed by host.</p></div>
+  return top + `<div class="p" style="padding:16px 16px 4px"><h1>Add a contest link</h1><p class="note" style="margin-top:4px">For a contest held on another site.</p><a class="lnk" href="#/new">Run one in Duesoon instead</a></div>
 <div class="fld" data-k="title"><label for="f-title">Title</label><input id="f-title" class="in" data-f="title" value="${esc(d.title)}" maxlength="120" placeholder="Open Source Grants — Winter round" autocomplete="off"></div>
 <div class="fld" data-k="url"><label for="f-url">Official page</label><input id="f-url" class="in" data-f="url" value="${esc(d.url)}" inputmode="url" placeholder="https://example.org/grants" autocomplete="off" autocapitalize="off"></div>
 <div class="fld" data-k="deadline"><label for="f-deadline">Deadline (your time, ${D.tzLabel(tz())})</label><div class="dtw"><input id="f-deadline" class="in" type="datetime-local" data-f="deadline" value="${esc(d.deadline)}"><span class="ph" aria-hidden="true">Pick date and time</span></div></div>
@@ -293,7 +293,7 @@ function syncPost() {
   document.getElementById('preview').innerHTML = previewRow(v.errors.title || v.errors.url || v.errors.deadline || v.errors.kind ? previewContest() : D.listingFromDraft(draftForCheck(), 'preview'));
   syncHints(v.errors, (k) => S.touched[k]);
   if (flow.busy()) setBtn(btn, 'Opening Pi wallet…', true);
-  else setBtn(btn, `Pay ${D.PRICE_LISTING} Pi and publish`, !v.ok);
+  else setBtn(btn, `Pay ${D.PRICE_LISTING} Pi and add link`, !v.ok);
 }
 function syncReview() {
   const f = S.review, btn = document.getElementById('postrv');
@@ -524,7 +524,7 @@ addEventListener('keydown', (e) => {
 
 // The page footer sits under hundreds of rows, so the sheets carry the same link.
 const SHEET_ABOUT = '<a class="not" href="#/about" data-act="sheet-about">About · Privacy</a>';
-const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to post a contest', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account', entry: 'Sign in to submit your line', open: 'Sign in to open a contest', report: 'Sign in to report this' };
+const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to add a contest link', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account', entry: 'Sign in to submit your line', open: 'Sign in to open a contest', report: 'Sign in to report this' };
 const SIGNIN_NOTES = { entry: 'One line per Pi account. Browsing never needs sign-in.', open: 'Your contest carries your Pi username. Browsing never needs sign-in.', report: 'One report per Pi account. Browsing never needs sign-in.' };
 function requireSignIn(reason, after) {
   if (S.user) return after();

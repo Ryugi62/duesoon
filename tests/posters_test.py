@@ -59,6 +59,11 @@ if (!a) return null; const seen = [...a.querySelectorAll('h2,.pk,.pdt')].filter(
 return { strip: k.bottom - a.getBoundingClientRect().top, seen: seen.map(e => ({ size: parseFloat(getComputedStyle(e).fontSize), over: e.getBoundingClientRect().bottom - k.bottom, wide: e.scrollWidth - e.clientWidth, text: e.textContent })) } }"""
 
 
+# Scrolled to the end: the last poster fills the list from edge to edge, big words only, nothing after it.
+END = """() => { const k = document.getElementById('deck').getBoundingClientRect(), a = [...document.querySelectorAll('article')].at(-1), r = a.getBoundingClientRect();
+return { own: document.querySelectorAll('.own').length, top: r.top - k.top, bottom: r.bottom - k.bottom, large: getComputedStyle(a.querySelector('.q')).opacity, small: getComputedStyle(a.querySelector('.pk')).opacity } }"""
+
+
 async def look(p, name, eng):
     await p.wait_for_timeout(260)
     os.makedirs(SHOTS, exist_ok=True)
@@ -70,14 +75,18 @@ async def look(p, name, eng):
 async def looks(b, eng, only=None):
     for w, h in only or SIZES:
         for theme in ('dark', 'light'):
-            c, p = await mk(b, '&rounds=one', w, h, theme); await look(p, '1-first-day', eng); await done(c, p, 'first day')
+            c, p = await mk(b, '&rounds=one', w, h, theme); await look(p, '1-first-day', eng); ck(await p.locator('.own').count() == 1 and not await p.locator('text=Open one').count(), 'one contest: the dashed box stays'); await done(c, p, 'first day')
             c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('No contests open right now' in await T(p), 'empty words'); await done(c, p, 'none')
             c, p = await mk(b, '', w, h, theme); await look(p, '2-home', eng)
             for q in (None, LONG_Q, WORD, '우리 동네 버스 정류장에 붙일 한 줄을 지어 주세요'):
                 if q: await p.evaluate("q => { for (const e of document.querySelectorAll('[data-round=r-sample-cart] h2,[data-round=r-sample-cart] .pk')) e.textContent = q; dispatchEvent(new Event('resize')) }", q); await p.wait_for_timeout(150)
                 k = await p.evaluate(PEEK); ck(k and all(e['over'] <= 0 and e['wide'] <= 1 for e in k['seen']) and (k['strip'] < 70 or len(k['seen']) == 1), f'{eng} {p.tag}: next poster is not cut {k}')
                 if not q and h == 844: ck(k['seen'][0]['size'] == 44, f'{eng} {p.tag}: 44 as in the mockup {k}')
+            for i in (1, 2):
+                await p.evaluate("i => { const d = document.getElementById('deck'); d.scrollTop = document.querySelectorAll('article')[i].offsetTop - d.offsetTop }", i); await p.wait_for_timeout(500)
+                k = await p.evaluate(PEEK); ck(k and all(e['over'] <= 0 and e['wide'] <= 1 for e in k['seen']) and (k['strip'] < 70 or len(k['seen']) == 1), f'{eng} {p.tag}: poster {i + 2} waits uncut {k}')
             await p.evaluate("document.getElementById('deck').scrollTop = 99999"); await p.wait_for_timeout(500); await look(p, '2-home-end', eng)
+            e = await p.evaluate(END); ck(not e['own'] and abs(e['top']) <= 1 and abs(e['bottom']) <= 1 and e['large'] == '1' and e['small'] == '0', f'{eng} {p.tag}: the last poster fills the list {e}')
             await p.goto(f'{BASE}?demo=1&theme={theme}#/r/r-sample-cart'); await p.wait_for_selector('.pdt'); await look(p, '3-one', eng)
             await p.click('[data-act=r-write]'); await look(p, '4-write-empty', eng)
             for name, text in (('short', 'Cart Blanche'), ('140', LONG), ('ko', KO[:140]), ('word', WORD)):

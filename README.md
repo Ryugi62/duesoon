@@ -10,13 +10,13 @@ Never miss a deadline. Open hackathons and contests, soonest deadline first. Bui
 - **Explore** 446 open hackathons and contests on December 28, 2026 (Devpost, Unstop, Kaggle, DoraHacks, HeroX, Zindi and more), grouped into *Built for Pi apps*, *Closing this week*, *This month* and *Later*. Filters: Hackathons, Grants, Prize $10k+.
 - **Save and get reminded** — sign in with Pi, bookmark a contest, turn on a reminder (3 free, unlimited for **1 Pi**).
 - **Reviews, one per Pi account** — after a contest closes: stars, *were prizes paid on time?*, *did organizers reply?* Reviewers stay anonymous. The **Reviews** chip lists past contests, searchable, no sign-in needed.
-- **Hosts post a contest for 1 Pi** — the listing appears right away, marked *Listed by host*.
+- **Add a contest link for 1 Pi** — for a contest held on another site. It appears in the list right away, marked *Listed by host*.
 
 ## Where Pi is used
 | Feature | Pi SDK |
 |---|---|
 | Sign in | `Pi.authenticate(['username','payments'])`, token checked on the server with `GET /v2/me` |
-| Post a contest | `Pi.createPayment` (user → app, 1 Pi) → server `approve` → server `complete` → listing published from payment metadata |
+| Add a contest link | `Pi.createPayment` (user → app, 1 Pi) → server `approve` → server `complete` → listing published from payment metadata |
 | Unlimited reminders | same flow, 1 Pi, unlocks on the server (the client can't unlock itself) |
 | Unfinished payments | `onIncompletePaymentFound` shows "Finish now" and completes it. If our server misses an answer after the Pi was sent, the app says so and keeps retrying; one tap is never two payments |
 

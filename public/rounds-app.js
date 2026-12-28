@@ -58,7 +58,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const own = '<a class="po own" href="#/new">Open your own for 1 Pi</a>';
     let body, one = false;
     if (list.length === 1) { one = true; body = `<div class="solo">${poster(list[0])}${own}</div>`; }
-    else if (list.length) body = `<div class="deck" id="deck">${list.map((r) => poster(r, true)).join('')}${own}</div>`;
+    else if (list.length) body = `<div class="deck" id="deck">${list.map((r) => poster(r, true)).join('')}</div>`;
     else if (rd.error) body = `<div class="solo">${dashed('Couldn’t load contests', '', inv('r-retry', 'Retry'))}</div>`;
     else if (!rd.fresh) body = '<div class="solo"><section class="po wait" role="status"><div class="sm"><span>Loading contests…</span></div></section></div>';
     else body = `<div class="solo">${dashed('No contests open right now', '', '<a class="btn inv" href="#/new">Open the first one for 1 Pi</a>')}</div>`;
@@ -192,8 +192,9 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   // The poster waiting below shows its prompt small, in whole lines, inside the strip that shows.
   // As it comes up, the small words fade out and the big ones fade in.
   function fitPeek(el) {
+    const strip = el.clientHeight - el.firstElementChild.offsetHeight - 10; // the last poster is taller, so measure the first
     for (const pk of el.querySelectorAll('.pk')) {
-      const po = pk.parentElement, sm = po.firstElementChild, top = sm.offsetTop + sm.offsetHeight, strip = el.clientHeight - po.offsetHeight - 10;
+      const po = pk.parentElement, sm = po.firstElementChild, top = sm.offsetTop + sm.offsetHeight;
       const gap = strip < 100 ? 6 : 10, room = strip - top - gap - 6;
       pk.style.cssText = `top:${top + gap}px`;
       if (HANGUL.test(pk.textContent)) pk.style.wordBreak = 'keep-all';
@@ -208,8 +209,9 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   }
   function showPeek(el) {
     const ramp = (v) => String(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100);
+    const step = el.firstElementChild.offsetHeight + 10;
     for (const po of el.querySelectorAll('article')) {
-      const t = (po.offsetTop - el.offsetTop - el.scrollTop) / (po.offsetHeight + 10); // 1 waiting below, 0 in place
+      const t = (po.offsetTop - el.offsetTop - el.scrollTop) / step; // 1 waiting below, 0 in place
       po.style.setProperty('--small', ramp((t - 0.82) / 0.14)); po.style.setProperty('--large', ramp((0.82 - t) / 0.2));
     }
   }

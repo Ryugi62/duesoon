@@ -58,7 +58,7 @@ async def run(b, eng):
         c, p = await mk(b); await sign(p); await fill(p)
         x = await p.locator('[data-act=pay]').bounding_box(); x, y = x['x'] + 100, x['y'] + 20
         await p.mouse.click(x, y); await p.wait_for_timeout(200); await p.mouse.click(x, y); await p.mouse.click(x, y)
-        await p.wait_for_selector('text=Your contest is live'); await p.wait_for_timeout(1500)
+        await p.wait_for_selector('text=Your link is live'); await p.wait_for_timeout(1500)
         n = await p.evaluate("Object.keys(JSON.parse(localStorage['duesoon-demo-store'])).filter(k => k.startsWith('listings/')).length")
         ck(await paid(p) == 1 and n == 1, f'1 double tap pay: {await paid(p)} payments, {n} listings')
         await p.click('text=View listing'); await p.wait_for_selector('.facts'); await p.click('[data-act=back]'); await p.wait_for_timeout(400)
@@ -74,7 +74,7 @@ async def run(b, eng):
         t = await T(p, '.ctr'); await shot(p, 'paid-server-lost')
         ck('We got your payment' in t and 'Nothing was charged' not in t and 'Try again' not in t, f'2 paid but server lost: {t[:80]!r}')
         await p.evaluate("() => { __demoPayments[__lost[0]] = __lost[1]; }"); await p.wait_for_timeout(5500)
-        ck('Your contest is live' in await T(p), '2 listing goes live by itself once the server answers'); await c.close()
+        ck('Your link is live' in await T(p), '2 listing goes live by itself once the server answers'); await c.close()
         c, p = await mk(b); await sign(p); await p.locator('.row [data-act=save]').nth(3).click(); await p.wait_for_timeout(400); await p.click('[data-nav="1"]'); await p.wait_for_selector('[data-act=unlock]')
         await p.evaluate(LOSE); await p.click('[data-act=unlock]'); await p.wait_for_timeout(2600); t = await T(p, '#toast'); await shot(p, 'unlock-server-lost')
         ck('We got your payment' in t, f'2 unlock paid but lost: {t!r}'); ck(await p.locator('[data-act=unlock]').count() == 0, '2 no second unlock button')
@@ -281,7 +281,7 @@ async def run(b, eng):
                 txt = ' '.join(seen); tag = f'reload {start} server {"back" if back else "down"}'
                 if start == '#/post':
                     ck('|true' not in txt, f'{tag}: no pay button {seen}')
-                    ck(('Your contest is live' if back else 'We got your payment') in txt, f'{tag}: {seen}')
+                    ck(('Your link is live' if back else 'We got your payment') in txt, f'{tag}: {seen}')
                 else:
                     ck(('Your listing is live' if back else 'We got your payment') in txt, f'{tag}: {seen}')
                 if not back and start == '#/post': await shot(p, 'ten-reload-paid-post')
@@ -336,7 +336,7 @@ async def run(b, eng):
                 ck(await paid(p) <= (1 if way == 'no-reload' else 0), f'{p.tag} paidonce {way}: no new payment ({await paid(p)})')
                 if way == 'explore': await shot(p, 'paidonce-post-tab')
                 await p.evaluate(UP)
-                try: await p.wait_for_selector('text=Your contest is live', timeout=20000 * SLOW); ck(True, '')
+                try: await p.wait_for_selector('text=Your link is live', timeout=20000 * SLOW); ck(True, '')
                 except Exception: ck(False, f'{p.tag} paidonce {way}: goes live once the server is back')
                 await p.click('[data-nav="2"]'); await p.wait_for_timeout(300)
                 ck(await p.locator('#f-title').count() == 1, f'{p.tag} paidonce {way}: saved, so the Post tab is a new form')

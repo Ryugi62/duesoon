@@ -178,13 +178,14 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .dash :focus-visible,.own:focus-visible{outline-color:var(--ac)}
 .dash .sub{font-size:16px;line-height:1.45;margin-top:14px;color:var(--sub)}
 .wait{background:var(--sf);color:var(--sub)}
-.own{padding:16px 20px;font:800 22px/1 var(--poster);letter-spacing:-.03em;flex:none;scroll-snap-align:end}
+.own{padding:16px 20px;font:800 22px/1 var(--poster);letter-spacing:-.03em;flex:none}
 .solo{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
 .solo>.po:first-child{flex:1;min-height:0}
 .solo.last{padding-bottom:12px}
-.deck{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:max(0px,var(--peek) - 58px)}
+.deck{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
 .deck::-webkit-scrollbar{display:none}
-.deck>article{height:calc(100% - 10px - min(58px,var(--peek)));margin-bottom:10px;scroll-snap-align:start;scroll-snap-stop:always}
+.deck>article{height:calc(100% - 10px - var(--peek));margin-bottom:10px;scroll-snap-align:start;scroll-snap-stop:always}
+.deck>article:last-child{height:100%;margin-bottom:0}
 .deck .q,.deck .pdt{opacity:var(--large,1)}
 .pk{position:absolute;left:20px;right:20px;opacity:var(--small,0);pointer-events:none;overflow:hidden;-webkit-box-orient:vertical;font-family:var(--poster);font-weight:800;letter-spacing:-.035em;line-height:.98;text-wrap:balance}
 .hfoot{height:68px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:15px;font-weight:600;white-space:nowrap}
