@@ -1,5 +1,5 @@
 // Rounds: contests opened, entered, picked and finished inside the app. Pure rules. No DOM, no network, no imports.
-// A round's facts: { round, entries: {uid: entry}, pick, wallet, sent, notyet, received, reports: {target: {uid: report}}, override: {target: {hidden}} }
+// A round's facts: { round, entries: {uid: entry}, pick, wallet, sent, notyet, received, reports: {target: {uid: report}}, appeal: {target: ask}, override: {target: {hidden}} }
 export const PRICE_ROUND = 1;
 export const PROMPT_MAX = 80;
 export const DETAILS_MAX = 300;
@@ -46,6 +46,19 @@ export function isHidden(f, target) {
   return Object.keys(f.reports[target] || {}).length >= REPORTS_TO_HIDE;
 }
 export const reportedBy = (f, target, uid) => !!uid && !!f.reports[target]?.[uid];
+// The reason most people gave. Told only to the person whose thing is hidden, never who said it.
+export function whyHidden(f, target) {
+  const n = {};
+  for (const r of Object.values(f.reports[target] || {})) n[r.why] = (n[r.why] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || 'other';
+}
+// Reported or asked about, and nobody of us has looked since.
+export function toLookAt(f) {
+  return [...new Set([...Object.keys(f.reports), ...Object.keys(f.appeal)])].filter((t) => {
+    const last = Math.max(f.appeal[t]?.at ?? 0, ...Object.values(f.reports[t] || {}).map((r) => r.at));
+    return !(f.override[t]?.at >= last);
+  });
+}
 const visible = (f) => Object.values(f.entries).filter((e) => !isHidden(f, e.id));
 
 export function roleOf(f, uid) {
@@ -86,6 +99,8 @@ export function viewOf(f, uid, now, full = false) {
   };
   const mine = uid && f.entries[uid];
   if (mine) v.mine = { id: mine.id, text: mine.text, at: mine.at, hidden: isHidden(f, mine.id) };
+  if (v.mine?.hidden) Object.assign(v.mine, { why: whyHidden(f, mine.id), asked: !!f.appeal[mine.id] });
+  if (role === 'host' && stage === 'hidden') Object.assign(v, { why: whyHidden(f, WHOLE), asked: !!f.appeal[WHOLE] });
   if (pick) v.picked = { entryId: pick.entryId, at: pick.at, ...(isHidden(f, pick.entryId) ? { hidden: true } : { text: pick.text, username: pick.username }) };
   if (party) { v.wallet = f.wallet?.address ?? null; v.notYetAt = f.notyet?.at ?? null; }
   if (full) {

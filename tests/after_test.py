@@ -1,0 +1,151 @@
+"""Screens after a contest closes: picking, the prize, results, Mine, reports, reviews.
+
+Usage: python3 tests/after_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--sizes 390x844,...] [--only flow,looks,...] [--patience N] [--jobs N]
+"""
+import asyncio, json, sys, time
+import posters_test as P
+from posters_test import ck, look, T, H, signin, LONG, KO, LONG_Q, WORD, BASE, SLOW
+
+ONLY = [x for x in P.ONLY.split(',') if x]
+DAY = 86400000
+ADDR = 'GDEMO' + 'A' * 51
+ME, NAME = 'demo-kim_tae', 'kim_tae'
+
+
+def contest(rid, *, host='made-up-h', host_name='sample_mira', prompt='Name my coffee cart', details='', prize=5, color='#84C5FF', closes=-2, lines=(), pick=None, stage=None, hide=(), extra=None):
+    """Files of one contest. lines: (uid, name, text). stage: how far the prize got."""
+    now = int(time.time() * 1000); at = f'rounds/{rid}/'; end = int(now + closes * DAY)
+    d = {f'{at}round.json': dict(id=rid, uid=host, host=host_name, prompt=prompt, details=details, prize=prize, color=color, closes=end, at=end - 7 * DAY, txid='')}
+    for i, (uid, name, text) in enumerate(lines): d[f'{at}entry/{uid}.json'] = dict(id=f'{rid}-e{i}', uid=uid, username=name, text=text, at=end - 9000000 + i, edited=now)
+    if pick is not None:
+        u, n, t = lines[pick]; d[f'{at}pick.json'] = dict(entryId=f'{rid}-e{pick}', uid=u, username=n, text=t, at=min(now, end + 3600000))
+        k = ['address', 'sending', 'sent', 'notyet', 'received', 'forgot'].index(stage or 'address')
+        if k >= 1: d[f'{at}wallet.json'] = dict(address=ADDR, at=now - 7200000)
+        if 2 <= k <= 4: d[f'{at}sent.json'] = dict(at=now - 3600000)
+        if k == 3: d[f'{at}notyet.json'] = dict(at=now - 1800000)
+        if k >= 4: d[f'{at}received.json'] = dict(at=now - 600000)
+    for t in hide:
+        for w in 'abc': d[f'{at}report/{t}/made-up-r{w}.json'] = dict(why='spam', at=now)
+    d.update(extra or {})
+    return d
+
+
+MADE = [('made-up-1', 'sample_ana', 'Second Cup'), ('made-up-2', 'sample_joon', 'Wheelie Good Coffee'), ('made-up-3', 'sample_noor', 'Slow Drip'), ('made-up-4', 'sample_leo', 'Cart Blanche'), ('made-up-5', 'sample_ivy', 'Bean There'), ('made-up-6', 'sample_tom', 'Stop & Sip')]
+MINE = [(ME, NAME, 'Cart Blanche')] + MADE[:3]
+
+
+signed = lambda p: p.wait_for_function('window.__duesoon?.S.user')
+
+
+async def mk(b, files, hash='', w=390, h=844, theme='dark', q='', user=True):
+    c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=True, color_scheme=theme)
+    p = await c.new_page(); p.errs = []; p.tag = f'{w}x{h} {theme}'; p.set_default_timeout(7000 * SLOW)
+    p.on('pageerror', lambda e: p.errs.append(str(e)))
+    await c.add_init_script("if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('duesoon-demo-store', %s); %s }" % (json.dumps(json.dumps(files)), "localStorage.setItem('duesoon-signed', '%s');" % ME if user else ''))
+    await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}{q}{hash}')
+    await p.wait_for_selector('#app .po, #app .scr, #app .top')
+    if user: await signed(p)
+    await p.wait_for_selector('.po.wait', state='detached'); await p.wait_for_timeout(250)
+    return c, p
+
+done = P.done
+stage = lambda p, rid: p.evaluate("async id => (await window.__duesoon.api.round(id)).round.stage", rid)
+
+
+async def host(b, eng):
+    """The host: reads, picks once, waits for the address, sends. Nothing happens by one tap."""
+    c, p = await mk(b, contest('r-t', host=ME, host_name=NAME, lines=MADE), '#/mine')
+    ck('Closed. 6 lines to read' in await T(p) and 'You’re the host' in await T(p), 'Mine says it is my turn'); await p.click('text=Pick a winner'); await p.wait_for_selector('#px')
+    ck(await T(p, '#pk-n') == '1 of 6', 'starts at the first'); await p.keyboard.press('ArrowRight'); await p.wait_for_timeout(450); await p.keyboard.press('ArrowRight'); await p.wait_for_timeout(450); ck(await T(p, '#pk-n') == '3 of 6', f'arrow keys {await T(p, "#pk-n")}')
+    await p.locator('[data-entry=r-t-e2] [data-act=p-next]').click(); await p.wait_for_timeout(450); ck(await T(p, '#pk-n') == '4 of 6', 'the words at the corner go on too')
+    await p.evaluate("(() => { const x = document.getElementById('px'); x.scrollTo({ left: x.clientWidth * 4, behavior: 'instant' }) })()"); await p.wait_for_timeout(250); ck(await T(p, '#pk-n') == '5 of 6', 'a swipe is followed'); await p.keyboard.press('ArrowLeft'); await p.wait_for_timeout(450)
+    await p.evaluate("window.__failPath = 'pick'"); await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, '1-pick-confirm', eng)
+    ck('Pick “Cart Blanche”?' in await T(p, '.sheet') and 'sample_leo wins 5 Pi' in await T(p, '.sheet'), 'asks once more'); ck(await stage(p, 'r-t') == 'picking', 'nothing yet')
+    await p.click('[data-act=p-go]'); await p.wait_for_selector('#toast.show >> text=Couldn’t save your pick'); ck(await T(p, '#pk-n') == '4 of 6', 'failed: same line on screen')
+    await p.evaluate("window.__failPath = ''"); await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250)
+    ms = await p.evaluate("(() => { const t = performance.now(); document.querySelector('[data-act=p-go]').click(); return [performance.now() - t, document.querySelector('[data-act=p-ask]').textContent] })()"); ck(ms[0] < 100 and ms[1] == 'Picking', f'says Picking at once {ms}')
+    await p.wait_for_selector('text=Waiting for the winner’s wallet address'); ck(await p.locator('.po .btn').count() == 0 and 'sample_leo won' in await T(p), 'no address: nothing to press')
+    await p.evaluate("async a => { const s = JSON.parse(localStorage['duesoon-demo-store']); s['rounds/r-t/wallet.json'] = { address: a, at: Date.now() }; localStorage['duesoon-demo-store'] = JSON.stringify(s) }", ADDR); await p.reload(); await p.wait_for_selector('text=Send 5 Pi to sample_leo')
+    await p.wait_for_selector('text=GDEM…AAAA'); await p.click('text=I sent 5 Pi'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); ck(await stage(p, 'r-t') == 'sending', 'asked first'); await p.click('text=Yes, I sent it'); await p.wait_for_selector('text=Waiting for sample_leo to confirm')
+    ck('received' not in (await T(p, '.po')).lower(), 'the host cannot make it received'); await p.click('[data-act=back]'); await p.wait_for_selector('text=Nothing to do'); ck('Waiting for the winner to confirm' in await T(p), 'Mine: waiting'); await done(c, p, 'host')
+    # seven or more: a list to choose from
+    c, p = await mk(b, contest('r-t', host=ME, host_name=NAME, lines=MADE + [('made-up-7', 'sample_kai', 'Press Here'), ('made-up-8', 'sample_mia', 'Grounds for Joy')], hide=['r-t-e0']), '#/r/r-t'); ck(await T(p, '#pk-n') == '1 of 7', 'a hidden line is not offered')
+    await p.click('text=See all'); await p.wait_for_selector('.pr'); await look(p, '2-pick-list', eng); await p.click('text=Press Here'); ck(await T(p, '#pl-btn') == 'Pick “Press Here”', 'button names it'); await p.click('[data-act=back]'); await p.wait_for_selector('#px'); await p.wait_for_timeout(200); ck(await T(p, '#pk-n') == '6 of 7', 'same line when going back'); await p.click('text=See all'); await p.wait_for_selector('.pr')
+    await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Pick it'); await p.wait_for_selector('text=Waiting for the winner’s'); await p.wait_for_timeout(300); ck(await H(p) == '#/r/r-t' and 'sample_kai won' in await T(p), f'picked from the list {await H(p)}'); await done(c, p, 'host list')
+    c, p = await mk(b, contest('r-t', host=ME, host_name=NAME, lines=[]), '#/r/r-t'); ck('Nobody wrote in' in await T(p) and 'You owe no prize' in await T(p), 'nobody wrote'); await done(c, p, 'nobody')
+
+
+async def winner(b, eng):
+    """The winner: first poster, address, not yet, received once and for good, review."""
+    c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='address'))
+    await p.click('.hfoot >> text=Mine'); await p.wait_for_selector('.td'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck')
+    ck(await p.evaluate("document.querySelector('#deck article').dataset.round") == 'r-t' and await T(p, '.n') == '1', 'my prize is the first poster, Mine shows 1'); await look(p, '3-front-address', eng)
+    await p.evaluate("window.__failPath = 'wallet'"); await p.click('text=Share my wallet address'); await p.wait_for_selector('#toast.show >> text=Couldn’t save'); await p.evaluate("window.__failPath = ''"); await p.click('text=Share my wallet address'); await p.wait_for_selector('text=Waiting for 5 Pi from sample_mira'); ck(await p.locator('.n').count() == 0, 'waiting is not my turn')
+    await p.evaluate("() => { const s = JSON.parse(localStorage['duesoon-demo-store']); s['rounds/r-t/sent.json'] = { at: Date.now() }; localStorage['duesoon-demo-store'] = JSON.stringify(s) }"); await p.reload(); await p.wait_for_selector('text=Did 5 Pi arrive from sample_mira?')
+    ck(await p.evaluate("document.querySelector('#deck article').dataset.round") == 'r-t', 'first from the first paint after reload'); await p.click('text=Not yet'); await p.wait_for_selector('text=You said 5 Pi hasn’t arrived'); ck(await stage(p, 'r-t') == 'notyet', 'not yet is kept')
+    await p.click('text=I got it now'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); ck('Confirm you received 5 Pi?' in await T(p, '.sheet') and 'can’t be undone' in await T(p, '.sheet') and await stage(p, 'r-t') == 'notyet', 'asks once more'); await look(p, '4-got-confirm', eng)
+    await p.click('text=Go back'); await p.wait_for_timeout(300); ck(await stage(p, 'r-t') == 'notyet', 'going back changes nothing'); await p.click('text=I got it now'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Yes, I got it')
+    await p.wait_for_selector('.stp >> text=5 Pi received'); ck(await H(p) == '#/r/r-t', 'on the result'); await p.wait_for_timeout(300); await look(p, '5-received', eng); await p.click('#toast >> text=Write a review'); await p.wait_for_selector('[data-star]')
+    for k in ('[data-star="5"]', '[data-seg=paid][data-v=yes]', '[data-seg=replied][data-v=yes]'): await p.click(k)
+    await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Review posted'); await p.wait_for_selector('text=Edit your review'); ck(await H(p) == '#/r/r-t/reviews' and '1 of 1' in await T(p), f'review shows {await H(p)}'); await look(p, '6-reviews', eng)
+    await p.click('[data-act=back]'); await p.wait_for_selector('.stp'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); ck(await p.locator('.front').count() == 0, 'received: no longer first'); await p.click('text=Results'); await p.wait_for_selector('.stp'); ck('Cart Blanche' in await T(p, '.rs'), 'newest prize first in Results'); await done(c, p, 'winner')
+    # the host forgot to mark it
+    c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='sending'), '#/r/r-t'); await p.click('text=It already came'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Yes, I got it'); await p.wait_for_selector('.stp >> text=5 Pi received'); await done(c, p, 'already came')
+    # a late answer never pushes the poster someone looks at
+    c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='sent')); ck(await p.locator('.front').count() == 0 and await T(p, '.n') == '1', 'came late: only Mine tells'); await done(c, p, 'late')
+    c, p = await mk(b, contest('r-t', lines=MINE, pick=0, prize=0), '#/r/r-t'); ck('Picked by sample_mira' in await T(p) and 'For fun, no prize' in await T(p) and not await p.locator('.acts').count(), 'for fun: no prize steps'); await p.click('text=Reviews'); await p.click('text=Write a review'); await p.wait_for_selector('[data-star]'); ck('prizes paid' not in await T(p), 'no prize: not asked about it'); await p.click('[data-star="4"]'); await p.click('[data-seg=replied][data-v=na]'); await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Review posted'); await done(c, p, 'fun')
+
+
+async def others(b, eng):
+    """Everyone else: signed out Results, all entries, reporting, hidden things, who may review."""
+    c, p = await mk(b, {}, '#/results', user=False); t = await T(p); ck(t.index('Prize received') < t.index('Not received yet') < t.index('Being picked') < t.index('For fun'), 'groups in order'); ck(await p.locator('.rs').count() == 3 and 'GDEM' not in t, 'three prizes, no address'); await look(p, '7-results', eng)
+    await p.click('.rs >> nth=0'); await p.wait_for_selector('.und'); ck('picked by' in await T(p) and 'received' in await T(p, '.stp'), 'result'); await p.click('text=Other entries'); await p.wait_for_selector('.en'); ck(await p.locator('.en').count() == 3 and 'Picked' in await T(p, '.en >> nth=0'), 'all entries, picked first'); await look(p, '8-all', eng)
+    await p.click('.en >> nth=1 >> [data-act=r-report]'); await signin(p); await p.wait_for_selector('text=Report this entry'); await p.wait_for_timeout(300); await look(p, '9-report', eng); ck(await p.get_attribute('#rp-go', 'aria-disabled') == 'true', 'needs a reason'); await p.click('[data-why=spam]'); await p.evaluate("window.__failPath = 'reports'"); await p.click('#rp-go'); await p.wait_for_selector('#toast.show >> text=Couldn’t send the report'); await p.evaluate("window.__failPath = ''"); await p.click('#rp-go'); await p.wait_for_selector('text=Hidden after reports'); ck(await p.locator('.en').count() == 2, 'gone for me at once'); await p.reload(); await signed(p); await p.wait_for_timeout(300); ck(await p.locator('.hd1').count() == 1, 'still gone after reload')
+    await p.click('[data-act=back]'); await p.wait_for_selector('.und'); await p.click('text=Reviews'); await p.wait_for_selector('text=No reviews yet.'); ck(await p.locator('text=Write a review').count() == 0, 'did not enter: cannot review'); await done(c, p, 'others')
+    c, p = await mk(b, {}, '#/results', q='&rounds=one', user=False); ck('No prize received yet' in await T(p) and 'The host can’t add it' in await T(p), 'first day'); await look(p, '10-results-first', eng); await done(c, p, 'results first')
+    c, p = await mk(b, contest('r-t', lines=MADE, pick=1, prize=0), '#/results', q='&rounds=one', user=False); ck(await p.locator('.non').count() == 1 and await p.locator('.mr').count() == 1, 'nothing received but something else'); await done(c, p, 'results none')
+    c, p = await mk(b, {}, '#/results', q='&offline=1', user=False); ck('Couldn’t load results' in await T(p), 'results cannot load'); await done(c, p, 'results offline')
+    # my line is hidden
+    c, p = await mk(b, contest('r-t', lines=MINE, hide=['r-t-e0']), '#/mine'); ck('Hidden' in await T(p), 'Mine says Hidden'); await p.click('.mr'); await p.wait_for_selector('text=Only you can see this'); await look(p, '11-hidden', eng); ck('reported as spam' in await T(p), 'the reason'); await p.click('text=Ask for a review'); await p.wait_for_selector('text=We’ll take another look'); await p.reload(); await signed(p); await p.wait_for_timeout(300); ck(await p.get_attribute('[data-act=r-appeal]', 'aria-disabled') == 'true', 'asked once'); await done(c, p, 'hidden')
+    c, p = await mk(b, contest('r-t', host=ME, host_name=NAME, lines=MADE, hide=['round']), '#/r/r-t'); ck('My contest' in await T(p) and 'Ask for a review' in await T(p), 'my contest hidden'); await done(c, p, 'hidden contest')
+    for days, words in ((-1, 'Being picked'), (-8, 'Waiting for the host to pick')):
+        c, p = await mk(b, contest('r-t', lines=MADE, closes=days), '#/r/r-t', user=False); ck(words in await T(p) and '6 ›' in await T(p), words); await done(c, p, words)
+    # Mine: signed out, empty, cannot load
+    c, p = await mk(b, {}, '#/mine', user=False); ck('Sign in to see yours' in await T(p), 'signed out'); await look(p, '12-mine-out', eng); await p.click('text=Sign in with Pi'); await p.wait_for_selector('text=Nothing here yet'); await look(p, '13-mine-empty', eng); await done(c, p, 'mine out')
+    c, p = await mk(b, {}, '#/mine', q='&offline=1'); ck('Couldn’t load yours' in await T(p), 'mine cannot load'); await done(c, p, 'mine offline')
+    # many: 45 lines come in parts
+    c, p = await mk(b, contest('r-t', lines=[(f'made-up-{i}', f'sample_{i}', f'Line number {i}') for i in range(45)], pick=40), '#/r/r-t/all', user=False); ck(await p.locator('.en').count() == 30 and 'Line number 40' in await T(p, '.en >> nth=0'), '30 first'); await p.evaluate("document.getElementById('scr').scrollTop = 1e6"); await p.wait_for_function("document.querySelectorAll('.en').length === 45"); await done(c, p, 'many')
+
+
+async def flow(b, eng):
+    """In the demo, one person can go all the way: open, skip, pick, sent, received; and write, skip, win, got it, review."""
+    c, p = await mk(b, {}, '#/new', user=False); await p.fill('#np-prompt', 'Name our reading group'); await p.click('#np-pay'); await signin(p); await p.wait_for_selector('#toast.show >> text=Your contest is open.'); await p.wait_for_timeout(400)
+    await p.click('text=Skip to when yours closes'); await p.wait_for_selector('#px'); ck(await T(p, '#pk-n') == '1 of 4', f'made-up lines to pick from {await T(p, "#pk-n")}'); await look(p, '14-pick', eng)
+    await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Pick it'); await p.click('text=I sent 1 Pi', timeout=15000 * SLOW); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Yes, I sent it'); await p.wait_for_selector('.stp >> text=1 Pi received', timeout=15000 * SLOW); await done(c, p, 'flow host')
+    c, p = await mk(b, {}, user=False); await p.click('[data-round=r-sample-cart] [data-act=r-write]'); await p.fill('#line', 'Cart Blanche'); await p.click('#ln-go'); await signin(p); await p.wait_for_selector('#toast.show >> text=Submitted'); await p.wait_for_timeout(400)
+    await p.click('text=Skip to when yours closes'); await p.click('text=Share my wallet address'); await p.click('text=I got my 5 Pi', timeout=15000 * SLOW); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.click('text=Yes, I got it'); await p.wait_for_selector('.stp >> text=5 Pi received'); await p.reload(); await p.wait_for_selector('.stp >> text=5 Pi received'); await done(c, p, 'flow winner')
+
+
+async def looks(b, eng, size):
+    """Longest words, longest names, biggest prize, at every size."""
+    w, h = size
+    for theme in ('dark', 'light'):
+        for name, text in (('140', LONG), ('ko', KO[:140]), ('word', (WORD * 3)[:140]), ('short', 'Cart Blanche')):
+            big = dict(prompt=LONG_Q if name != 'short' else 'Name my coffee cart', prize=1000 if name != 'short' else 5, host_name='sample_longusername')
+            mine = [(ME, NAME, text)] + MADE[:3]; other = [('made-up-1', 'sample_longusername', text)] + MADE[1:4]
+            for st in ('address', 'sending', 'sent', 'notyet', 'received'):
+                c, p = await mk(b, contest('r-t', lines=mine, pick=0, stage=st, **big), '#/mine', w, h, theme); await look(p, f'mine-{st}-{name}', eng)
+                await p.click('[data-act=back]'); await p.wait_for_selector('.deck, .solo')
+                if st != 'received': ck(await p.locator('.front').count() == 1, 'front'); await look(p, f'front-{st}-{name}', eng)
+                await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}#/r/r-t'); await p.wait_for_selector('.won'); await look(p, f'winner-{st}-{name}', eng); await P.done(c, p, f'winner {st}')
+                c, p = await mk(b, contest('r-t', lines=other, pick=0, stage=st, **{**big, 'host': ME}), '#/r/r-t', w, h, theme); await look(p, f'host-{st}-{name}', eng); await P.done(c, p, f'host {st}')
+            c, p = await mk(b, contest('r-t', lines=other, pick=0, stage='sent', **big), '#/r/r-t', w, h, theme, user=False); await look(p, f'result-{name}', eng); await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}#/results'); await p.wait_for_selector('.scr'); await look(p, f'results-{name}', eng); await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}#/r/r-t/all'); await p.wait_for_selector('.scr'); await look(p, f'all-{name}', eng); await P.done(c, p, 'result')
+            c, p = await mk(b, contest('r-t', lines=other + MADE[4:] + [('made-up-8', 'sample_longusername', text), ('made-up-9', 'sample_mia', 'Grounds')], **{**big, 'host': ME}), '#/r/r-t', w, h, theme); await look(p, f'pick-{name}', eng); await p.click('text=See all'); await p.wait_for_selector('.pr'); await look(p, f'picklist-{name}', eng); await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, f'confirm-{name}', eng); await P.done(c, p, 'pick')
+            c, p = await mk(b, contest('r-t', lines=mine, hide=['r-t-e0'], **big), '#/r/r-t', w, h, theme); await look(p, f'hidden-{name}', eng); await P.done(c, p, 'hidden')
+        c, p = await mk(b, contest('r-t', lines=MADE, prompt=LONG_Q, prize=1000), '#/r/r-t', w, h, theme, user=False); await look(p, 'waiting', eng); await p.click('[data-act=r-menu]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, 'menu', eng); await P.done(c, p, 'waiting')
+        c, p = await mk(b, contest('r-t', host=ME, prompt=LONG_Q), '#/r/r-t', w, h, theme); await look(p, 'nobody', eng); await P.done(c, p, 'nobody')
+        c, p = await mk(b, contest('r-t', lines=MADE, pick=3, prize=0, prompt=LONG_Q), '#/r/r-t', w, h, theme, user=False); await look(p, 'fun', eng); await P.done(c, p, 'fun')
+
+
+if __name__ == '__main__':
+    asyncio.run(P.main({'host': host, 'winner': winner, 'others': others, 'flow': flow, 'looks': looks}))

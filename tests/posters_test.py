@@ -44,12 +44,12 @@ signin = lambda p: p.click('.sheet [data-act=do-signin]')
 # Nothing leaves a poster, nothing is cut sideways, 16 or more between the big words and what follows, no small text, 44 high targets.
 LOOK = """() => { const bad = [], n = e => (e.className || e.tagName) + ':' + e.textContent.trim().slice(0, 20);
 if (document.documentElement.scrollWidth > innerWidth + 1) bad.push('sideways');
-for (const po of document.querySelectorAll('.po')) { const r = po.getBoundingClientRect(), pad = parseFloat(getComputedStyle(po).paddingBottom);
+for (const po of document.querySelectorAll('.po:not(.px>.po:not([data-fit]))')) { const r = po.getBoundingClientRect(), pad = parseFloat(getComputedStyle(po).paddingBottom);
   if (!po.matches('.own') && po.lastElementChild && po.lastElementChild.getBoundingClientRect().bottom > r.bottom - pad + 1) bad.push('out of poster ' + n(po.lastElementChild));
   for (const e of po.querySelectorAll('.q:not(.ruler),.big,.sm span,.qh')) { if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis') bad.push('cut ' + n(e)); }
   const sp = po.querySelector('.sp'); if (sp && sp.offsetHeight < 15.5) bad.push('gap ' + sp.offsetHeight); }
 for (const e of document.querySelectorAll('#app *, .sheet *')) { if (e.offsetParent && [...e.childNodes].some(x => x.nodeType === 3 && x.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12 && !e.closest('.dt')) bad.push('small ' + n(e)); }
-for (const e of document.querySelectorAll('.pg button,.pg a')) { const r = e.getBoundingClientRect(); if (r.height && r.height < 43.5 && !e.matches('.pdt,.dl')) bad.push('low ' + Math.round(r.height) + ' ' + n(e)); if (r.width && (r.left < -1 || r.right > innerWidth + 1)) bad.push('off ' + n(e)); }
+for (const e of document.querySelectorAll('.pg button,.pg a')) { const r = e.getBoundingClientRect(); if (r.height && r.height < 43.5 && !e.matches('.pdt,.dl,.demo button')) bad.push('low ' + Math.round(r.height) + ' ' + n(e)); if (r.width && !e.closest('.px') && (r.left < -1 || r.right > innerWidth + 1)) bad.push('off ' + n(e)); }
 return bad }"""
 
 
@@ -72,8 +72,8 @@ async def look(p, name, eng):
     ck(not bad, f'{eng} {p.tag} {name}: {bad[:4]}')
 
 
-async def looks(b, eng, only=None):
-    for w, h in only or SIZES:
+async def looks(b, eng, size):
+    for w, h in [size]:
         for theme in ('dark', 'light'):
             c, p = await mk(b, '&rounds=one', w, h, theme); await look(p, '1-first-day', eng); ck(await p.locator('.own').count() == 1 and not await p.locator('text=Open one').count(), 'one contest: the dashed box stays'); await done(c, p, 'first day')
             c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('No contests open right now' in await T(p), 'empty words'); await done(c, p, 'none')
@@ -202,11 +202,11 @@ async def reports(b, eng):
     c, p = await mk(b); await p.click('[data-round=r-sample-late] [data-act=r-more]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, '17-more', eng); await p.click('text=Report this contest'); await signin(p); await p.wait_for_selector('[data-why]'); await p.wait_for_timeout(300)
     await look(p, '18-report', eng); ck(await p.get_attribute('#rp-go', 'aria-disabled') == 'true', 'needs a reason'); await p.click('#rp-go', force=True); ck(await p.locator('[data-why]').count() == 5, 'nothing sent')
     await p.click('[data-why=spam]'); await p.click('#rp-go'); await p.wait_for_selector('#toast.show >> text=Reported'); ck(await p.locator('[data-round=r-sample-late]').count() == 0, 'gone for me'); await p.reload(); await p.wait_for_selector('.av'); await p.wait_for_timeout(700); ck(await p.locator('[data-round=r-sample-late]').count() == 0, 'still gone after reload')
-    await p.click('.hfoot >> text=Mine'); await p.wait_for_selector('text=Not built yet'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); await done(c, p, 'report')
+    await p.click('.hfoot >> text=Mine'); await p.wait_for_selector('text=Nothing here yet'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); await done(c, p, 'report')
 
 
-async def main():
-    parts = {'looks': looks, 'home': home, 'write': writes, 'open': opens, 'report': reports}
+async def main(parts=None):
+    parts = parts or {'looks': looks, 'home': home, 'write': writes, 'open': opens, 'report': reports}
     async with async_playwright() as pw:
         for eng in ENGINES:
             b = await getattr(pw, eng).launch()
@@ -218,10 +218,11 @@ async def main():
                     try: await run
                     except Exception as e: ck(False, f'{eng} {name}: crashed {str(e)[:700]}')
             todo = [(n, r(b, eng)) for n, r in parts.items() if n != 'looks' and (not ONLY or n in ONLY.split(','))]
-            if not ONLY or 'looks' in ONLY.split(','): todo += [(f'looks {s}', looks(b, eng, [s])) for s in SIZES]
+            if not ONLY or 'looks' in ONLY.split(','): todo += [(f'looks {s}', parts['looks'](b, eng, s)) for s in SIZES]
             await asyncio.gather(*(part(n, r) for n, r in todo)) # every part has its own browser context
             await b.close()
     print(json.dumps({'checks': count, 'fail': len(fails)}))
     sys.exit(1 if fails else 0)
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())

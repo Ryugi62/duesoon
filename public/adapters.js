@@ -104,6 +104,7 @@ const endpoints = (get, send) => ({
   shareWallet: (roundId, address) => send('POST', 'wallet', { roundId, address }),
   markSent: (roundId) => send('POST', 'sent', { roundId }),
   answerReceived: (roundId, answer) => send('POST', 'received', { roundId, answer }), // 'yes' | 'no'
+  appeal: (roundId, entryId = null) => send('POST', 'appeals', { roundId, entryId }), // look again at my hidden line, or my hidden contest
   report: (roundId, entryId, why) => send('POST', 'reports', { roundId, entryId, why }), // entryId null = the contest itself
 });
 export function httpApi() {
@@ -125,19 +126,55 @@ const DEMO_REVIEWS = {
 function demoRounds(now) {
   const night = (days) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(21, 0, 0, 0); return days ? d.getTime() : Math.max(now + 3600000, d.setHours(23, 30)); };
   const CART = 'I sell espresso from a blue cargo bike outside the station, weekdays from 6 to 10. It should be easy to shout across a street and short enough to paint on the side. Coffee puns are welcome.';
+  const PEOPLE = ['sample_leo', 'sample_ana', 'sample_ivy', 'sample_tom', 'sample_noor', 'sample_kai'];
+  const only = params.get('rounds');
   const all = [
     ['late', 'Best excuse for being late', '', 3, '#C4EF4C', 0, 'sample_joon', ['My bed filed an appeal', 'The bus was early', 'I left on time, the time left me']],
     ['cart', 'Name my coffee cart', CART, 5, '#84C5FF', 2, 'sample_mira', ['Second Cup', 'Wheelie Good Coffee', 'Slow Drip', 'Cart Blanche', 'Bean There', 'Stop & Sip']],
     ['club', 'A slogan for our running club', '', 10, '#45DBA0', 5, 'sample_ana', ['Late but moving', 'Run now, brunch later']],
     ['first', 'Your prize is a week late. What do you text the host?', '', 0, '#FF7352', 6, 'Duesoon', []],
-  ].filter(([id]) => ({ one: id === 'first', none: false }[params.get('rounds')] ?? true));
+    // Closed ones, for Results. The last value: which line was picked and how far its prize got.
+    ['plant', 'Name our office plant', '', 5, '#84C5FF', -3, 'sample_mira', ['Leaf Erikson', 'Chlorophyll Collins', 'Planty of Time'], [0, 'received']],
+    ['cat', 'Caption this: a cat in a meeting', '', 2, '#FFABC9', -6, 'sample_kai', ['Per my last meow', 'Let’s circle back to lunch', 'This could have been a nap'], [2, 'received']],
+    ['banner', 'What goes on the finish line banner?', '', 10, '#45DBA0', -4, 'sample_joon', ['You may stop now', 'Snacks this way'], [0, 'sent']],
+    ['robot', 'Name the school robot', '', 3, '#C4EF4C', -1, 'sample_ana', ['Beep Purple', 'Sir Clanks', 'Homework Eater']],
+    ['town', 'Describe your town in one line', '', 0, '#FF7352', -7, 'Duesoon', ['Two traffic lights, both shy', 'Quiet, except for the geese'], [0, 'picked']],
+  ].filter(([id]) => (only === 'one' ? id === 'first' : only !== 'none'));
   const rounds = {}, lines = {};
-  for (const [id, prompt, details, prize, color, days, host, texts] of all) {
-    const rid = `r-sample-${id}`;
-    rounds[`rounds/${rid}/round.json`] = { id: rid, uid: `made-up-host-${id}`, host, prompt, details, prize, color, closes: night(days), at: now - 86400000, txid: '' };
-    texts.forEach((text, i) => { lines[`rounds/${rid}/entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: `sample_${i}`, text, at: now - 3600000 * (i + 1), edited: now }; });
+  for (const [id, prompt, details, prize, color, days, host, texts, end] of all) {
+    const rid = `r-sample-${id}`, at = `rounds/${rid}/`, closes = night(days);
+    rounds[`${at}round.json`] = { id: rid, uid: `made-up-host-${id}`, host, prompt, details, prize, color, closes, at: closes - 7 * 86400000, txid: '' };
+    texts.forEach((text, i) => { lines[`${at}entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: PEOPLE[i], text, at: Math.min(now, closes) - 3600000 * (i + 1), edited: now }; });
+    if (!end) continue;
+    const [i, stage] = end, k = ['picked', 'sent', 'received'].indexOf(stage);
+    rounds[`${at}pick.json`] = { entryId: `sample-${id}-${i}`, uid: `made-up-${i}`, username: PEOPLE[i], text: texts[i], at: closes + 3600000 };
+    if (k > 0) { rounds[`${at}wallet.json`] = { address: 'GDEMO'.padEnd(56, 'A'), at: closes + 7200000 }; rounds[`${at}sent.json`] = { at: closes + 10800000 }; }
+    if (k > 1) rounds[`${at}received.json`] = { at: closes + 86400000 };
   }
   return { rounds, lines };
+}
+
+// Demo only: nobody else is there, so made-up people play their part once a contest was skipped to its closing time.
+// They write lines, pick yours, share an address, send, and say it came. Yours is never pressed for you.
+const DEMO_LINES = ['Ask me again on Monday', 'My grandmother would approve', 'Only if there is cake', 'Louder, for the people in the back'];
+function madeUpPeople(db, now) {
+  const isYou = (uid) => /^demo-/.test(uid || '');
+  let moved = false;
+  for (const key of Object.keys(db).filter((k) => k.startsWith('demo-skip/'))) {
+    const id = key.slice(10), at = `rounds/${id}/`, get = (k) => db[`${at}${k}.json`], put = (k, v) => { db[`${at}${k}.json`] = v; moved = true; };
+    const r = get('round'), pick = get('pick');
+    if (!r) continue;
+    const waited = (f, ms) => f && now - f.at > ms;
+    if (!isYou(r.uid)) {
+      const yours = Object.keys(db).filter((k) => k.startsWith(`${at}entry/demo-`)).map((k) => db[k]).sort((a, b) => b.edited - a.edited)[0];
+      if (!pick && yours) put('pick', { entryId: yours.id, uid: yours.uid, username: yours.username, text: yours.text, at: now });
+      if (r.prize && waited(get('wallet'), 2500) && !get('sent')) put('sent', { at: now });
+    } else if (pick && !isYou(pick.uid) && r.prize) {
+      if (!get('wallet') && waited(pick, 2000)) put('wallet', { address: 'GDEMO'.padEnd(56, 'A'), at: now });
+      if (waited(get('sent'), 2500) && !get('received')) put('received', { at: now });
+    }
+  }
+  return moved;
 }
 
 // Demo API runs the same server router in the browser, stored in localStorage.
@@ -147,6 +184,7 @@ export function demoApi(contests) {
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
   const sample = demoRounds(Date.now());
   const db = { ...DEMO_REVIEWS, ...sample.lines, ...load(), ...sample.rounds }; // closing times count from today, every time
+  for (const k of Object.keys(db)) if (k.startsWith('demo-skip/') && db[`rounds/${k.slice(10)}/round.json`]) db[`rounds/${k.slice(10)}/round.json`].closes = db[k];
   const persist = () => localStorage.setItem(KEY, JSON.stringify(db));
   const store = {
     async get(k) { return k in db ? structuredClone(db[k]) : null; },
@@ -169,10 +207,12 @@ export function demoApi(contests) {
   const slow = +(params.get('slow') || 250);
   async function call(method, path, body = {}, query = {}) {
     await wait(slow);
-    if (params.get('offline') === '1' && ['listings', 'rounds'].includes(path)) throw Object.assign(new Error('offline'), { status: 0 });
+    if (madeUpPeople(db, Date.now())) persist();
+    if (params.get('offline') === '1' && ['listings', 'rounds', 'results'].includes(path)) throw Object.assign(new Error('offline'), { status: 0 });
     if (params.get('fail') === 'reviews' && method === 'GET' && ['past', 'reviews'].includes(path)) throw Object.assign(new Error('server_error'), { status: 500 });
     if (params.get('fail') === 'save' && method === 'PUT') throw Object.assign(new Error('server_error'), { status: 500 });
     if ((params.get('fail') === 'entry' || window.__failEntry) && method === 'POST' && path === 'entries') throw Object.assign(new Error('server_error'), { status: 500 });
+    if (window.__failPath === path) throw Object.assign(new Error('server_error'), { status: 500 }); // window.__failPath = 'pick', 'results', ...
     // Tests flip these mid-flow: window.__failMe fails sign-in, window.__failReviewsSigned fails reading reviews once signed in.
     if (window.__failMe && path === 'me' && method === 'GET') throw Object.assign(new Error('server_error'), { status: 500 });
     if (window.__failReviewsSigned && token && method === 'GET' && path === 'reviews') throw Object.assign(new Error('server_error'), { status: 500 });
@@ -180,5 +220,14 @@ export function demoApi(contests) {
     if (status >= 400) throw Object.assign(new Error(json.error), { status, code: json.error });
     return { status, ...json };
   }
-  return { setToken(t) { token = t; }, ...endpoints((p, q) => call('GET', p, {}, q), (m, p, b) => call(m, p, b)) };
+  // Closes one of your contests now, so the rest can be tried without waiting for the day.
+  async function skip(id) {
+    const at = `rounds/${id}/`, r = db[`${at}round.json`], t = Date.now() - 1000;
+    if (!r || r.closes <= t) return;
+    r.closes = t; db[`demo-skip/${id}`] = t;
+    const lines = Object.keys(db).filter((k) => k.startsWith(`${at}entry/`));
+    if (lines.length < 3) DEMO_LINES.forEach((text, i) => { db[`${at}entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: ['sample_leo', 'sample_ana', 'sample_ivy', 'sample_tom'][i], text, at: t - 60000 * (i + 1), edited: t }; });
+    persist();
+  }
+  return { skip, setToken(t) { token = t; }, ...endpoints((p, q) => call('GET', p, {}, q), (m, p, b) => call(m, p, b)) };
 }

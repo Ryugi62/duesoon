@@ -84,7 +84,15 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A26 The third tab at `#/elsewhere` says Add a link, its page Add a contest link: for contests held on another site. Run one in Duesoon instead leads to `#/new`.
 - B16 With two or more open contests nothing follows the last poster and it fills the list from edge to edge. With one, the dashed Open your own box stays under it and Open one is hidden.
 - B15 The poster waiting below shows its prompt small (44 down to 24) in whole lines inside the strip that shows; the big words fade in as it comes up. When opening a contest, the pay button stays above the phone keyboard.
-- Not built yet: `#/results` and `#/mine` say so.
+
+### After it closes (`tests/round-text.test.js`, `tests/after_test.py`)
+- B17 A closed contest shows one next step to the one person whose turn it is: pick, share my address, send, say it came. On the first screen only the winner's prize card appears, on top: said sent first, then where to send, then waiting; for fun never.
+- B18 The mark says received only after the winner confirmed. Everything before that is "not confirmed", also when the host marked it sent. Duesoon never holds, sends or promises the prize, and no screen says it does.
+- B19 `#/mine`: my turn first (as winner before as host), then waiting, open, done. `#/results`: received and not received apart, no sign-in. `#/r/ID/all` lists every line, `#/r/ID/reviews` the reviews by people who entered.
+- B20 A line or contest hidden after reports tells its owner why, and the owner can ask for another look once (`POST appeals`). `scripts/flagged.mjs` lists what we have to look at.
+- B21 Picking, marking sent and saying received each ask once more, because none can be undone. A failed save says so and leaves the step as it was. The wallet address is asked for only when a winner taps to share it.
+- B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
+- The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
 
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).

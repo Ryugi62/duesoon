@@ -1,6 +1,7 @@
 // Duesoon app: state and rendering. Rules live in core/domain.js, outside world in adapters.js.
 import * as D from './core/domain.js';
 import { createPayments } from './core/payments.js';
+import { isRoundId } from './core/rounds.js';
 import { createRounds } from './rounds-app.js';
 import { DEMO, DEMO_CONTEST, realPi, demoPi, httpApi, demoApi } from './adapters.js';
 
@@ -51,7 +52,7 @@ const allContests = () => {
   for (const c of [...S.listings.items, ...S.past.listings, ...DATA.contests]) if (!seen.has(c.id)) { seen.add(c.id); out.push(c); }
   return out;
 };
-const findContest = (id) => allContests().find((c) => c.id === id) || S.state.saved[id] || S.unsaved[id] || null;
+const findContest = (id) => allContests().find((c) => c.id === id) || S.state.saved[id] || S.unsaved[id] || rounds.asContest(id);
 
 // ---------- small UI parts ----------
 const logo = (size = 22) => `<span class="logo" aria-hidden="true">${icon('lg', size)}</span>`;
@@ -179,22 +180,22 @@ function detail(id) {
 }
 function reviewsBlock(c) {
   const r = S.reviews[c.id];
-  const closed = D.canReview(c, now());
-  let h = `<div class="p" style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><h2>Reviews</h2><span class="note">One per Pi account</span></div>`;
+  const closed = D.canReview(c, now()), may = !c.round || !S.user || rounds.entered(c.id);
+  let h = `<div class="p" style="display:flex;justify-content:space-between;align-items:baseline;margin-top:8px"><h2>Reviews</h2><span class="note">${c.round ? 'By people who entered' : 'One per Pi account'}</span></div>`;
   if (!r || r.loading) return h + `<p class="p note" style="margin:8px 0">Loading reviews…</p>`;
   if (r.error) return h + `<div class="p" style="margin:8px 0"><span class="note">Couldn't load reviews.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(c.id)}">Retry</button></div>`;
   const list = r.list;
   const sum = D.reviewSummary(list);
   const mine = list.find((x) => x.mine);
   if (!sum.count) {
-    h += `<p class="p bal" style="margin:8px 0 12px;color:var(--sub)">No reviews yet.${closed ? ' Joined this one? Be the first.' : ' Reviews open after it closes.'}</p>`;
+    h += `<p class="p bal" style="margin:8px 0 12px;color:var(--sub)">No reviews yet.${!may ? '' : closed ? ' Joined this one? Be the first.' : ' Reviews open after it closes.'}</p>`;
     if (!closed) h += `<div class="p" style="margin-top:-12px"><a class="lnk" href="#/reviews">Read reviews of past contests</a></div>`;
   } else {
     h += `<div class="p" style="display:flex;align-items:center;gap:10px;margin:8px 0 4px"><b style="font-size:28px">${sum.avg.toFixed(1)}</b><span class="stars" aria-label="${sum.avg} out of 5">${D.starsText(sum.avg)}</span><span class="note">${sum.count} review${sum.count > 1 ? 's' : ''}</span></div>`;
     if (sum.decided) h += `<div class="p note" style="margin-bottom:8px">Prizes paid on time: <b style="color:var(--tx)">${sum.paid} of ${sum.decided}</b> who won</div>`;
     h += list.map((x) => `<div class="rv"><div class="who">${D.starsText(x.stars)} · ${x.mine ? 'you · ' : ''}${esc(monthYear(x.at))}</div>${x.text ? `<p>${esc(x.text)}</p>` : ''}<div class="yn">${x.paid === 'yes' ? '<span>Paid on time</span>' : x.paid === 'no' ? '<span>Not paid on time</span>' : ''}${x.replied === 'yes' ? '<span>Organizers replied</span>' : x.replied === 'no' ? '<span>No reply</span>' : ''}</div></div>`).join('');
   }
-  if (closed) h += `<div class="p" style="margin:12px 0 16px"><button class="btn ghost inl" data-act="write" data-id="${esc(c.id)}">${mine ? 'Edit your review' : 'Write a review'}</button></div>`;
+  if (closed && may) h += `<div class="p" style="margin:12px 0 16px"><button class="btn ghost inl" data-act="write" data-id="${esc(c.id)}">${mine ? 'Edit your review' : 'Write a review'}</button></div>`;
   return h;
 }
 const monthYear = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
@@ -225,8 +226,19 @@ function saved() {
   return h + nav(1);
 }
 
+// Reviews of a contest held here: same block, its own page.
+function roundReviews(id) {
+  const c = findContest(id), top = `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header>`;
+  if (!c) return top + rounds.absent(id);
+  return `${top}<div class="p" style="padding-top:16px"><h1>${esc(c.name)}</h1><p class="note" style="margin-top:6px">by ${esc(c.src)} · ${esc(D.closedText(c))}</p></div><div style="height:12px"></div>${reviewsBlock(c)}`;
+}
 function reviewPage(id) {
   const c = findContest(id);
+  if (isRoundId(id)) {
+    const top = `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header>`;
+    if (!c || (S.user && rounds.pending(id))) return top + rounds.absent(id);
+    if (S.user && !rounds.entered(id)) return `${top}<div class="ctr"><h2>Only people who entered can review it</h2><p>Anyone can read the reviews.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
+  }
   if (!c) return detail(id);
   if (!D.canReview(c, now())) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>Reviews open after it closes</h2><p>People can only tell if prizes were paid once a contest is over.</p><button class="btn ghost inl" data-act="back">Back to contest</button></div>`;
   const top = `<header class="top"><button class="lnk" data-act="back">Cancel</button><div class="sp"></div><b style="font-size:15px">Review</b><div class="sp"></div><div style="width:52px"></div></header>
@@ -240,17 +252,18 @@ function reviewPage(id) {
   }
   const f = S.review;
   const seg = (name, label, opts) => `<div class="seg" role="radiogroup" aria-label="${label}">${opts.map(([v, t]) => `<button role="radio" data-seg="${name}" data-v="${v}" aria-pressed="${f[name] === v}" aria-checked="${f[name] === v}">${t}</button>`).join('')}</div>`;
+  const paid = c.round && !c.round.prize ? '' : `<div class="fld" data-k="paid"><span class="lb">Were prizes paid on time?</span>${seg('paid', 'Were prizes paid on time?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't win"]])}</div>`; // no prize, nothing to ask
   return top + `<div data-k="stars"><div class="starrow" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map((k) => `<button class="${k <= f.stars ? 'on' : ''}" data-star="${k}" role="radio" aria-checked="${k === f.stars}" aria-label="${k} star${k > 1 ? 's' : ''}">★</button>`).join('')}</div></div></div>
-<div class="fld" data-k="paid"><span class="lb">Were prizes paid on time?</span>${seg('paid', 'Were prizes paid on time?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't win"]])}</div>
+${paid}
 <div class="fld" data-k="replied"><span class="lb">Did organizers reply to questions?</span>${seg('replied', 'Did organizers reply to questions?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't ask"]])}</div>
 <div class="fld"><label for="rt">Anything others should know? (optional)</label><textarea id="rt" class="in" maxlength="${D.REVIEW_MAX}" placeholder="Judging, rules, timing…">${esc(f.text)}</textarea><p class="note" id="rc" style="text-align:right;margin-top:4px">${f.text.length} / ${D.REVIEW_MAX}</p></div>
 <div style="height:120px"></div>
 <div class="bar" style="flex-direction:column"><button class="btn" id="postrv" data-act="post-review"></button><p class="note" id="rvbar" style="text-align:center" aria-live="polite"></p></div>`;
 }
 function initReview(id) {
-  const mine = S.reviews[id]?.list?.find((x) => x.mine);
+  const mine = S.reviews[id]?.list?.find((x) => x.mine), fun = findContest(id)?.round?.prize === 0;
   // knownFor: whose earlier review this form already knows about. had: there is one, so posting replaces it.
-  return { id, knownFor: S.user?.uid, had: !!mine, stars: mine?.stars || 0, paid: mine?.paid || '', replied: mine?.replied || '', text: mine?.text || '' };
+  return { id, knownFor: S.user?.uid, had: !!mine, stars: mine?.stars || 0, paid: mine?.paid || (fun ? 'na' : ''), replied: mine?.replied || '', text: mine?.text || '' };
 }
 
 function postPage() {
@@ -329,6 +342,8 @@ function about() {
 <h1>About Duesoon</h1>
 <p>Open hackathons and contests, soonest deadline first. Save the ones you want and set reminders. They show up when you open Duesoon and sign in.</p>
 ${S.user ? `<p>Signed in as <b style="color:var(--tx)">${esc(S.user.username)}</b>. <button class="lnk" data-act="signout">Sign out</button></p>` : ''}
+<h2>Contests in Duesoon</h2>
+<p>Anyone signed in with Pi can open a contest for 1 Pi and write one line in each. The host picks a line after it closes and sends the prize from their own Pi Wallet. Duesoon never holds it and can’t send or return it. A prize shows as received only when the winner says so.</p>
 <h2>Where the list comes from</h2>
 <p>We check public contest pages (Devpost, Unstop, Kaggle, DoraHacks and more) and list the name, deadline, top prize and link. Prizes shown in USD are converted at 1,400 KRW per USD when the source listed another currency. Always check the official page before you enter.</p>
 <h2>Reviews</h2>
@@ -336,7 +351,7 @@ ${S.user ? `<p>Signed in as <b style="color:var(--tx)">${esc(S.user.username)}</
 <h2>Payments</h2>
 <p>Hosts pay ${D.PRICE_LISTING} Pi to list a contest. Unlimited reminders cost ${D.PRICE_REMINDERS} Pi once. Payments go through the Pi wallet. We never see your wallet keys.</p>
 <h2 id="privacy">Privacy</h2>
-<ul><li>We keep your Pi username and user id, your saved contests, reminder settings and reviews, and the contests you open, the lines you write and the reports you send.</li><li>A contest and its lines show the Pi username of the person who wrote them. Lines stay sealed until the contest closes.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Saved data lives in our app storage. To delete it, remove your saved contests or write to us through the Pi app listing.</li></ul>
+<ul><li>We keep your Pi username and user id, your saved contests, reminder settings and reviews, and the contests you open, the lines you write and the reports you send.</li><li>A contest and its lines show the Pi username of the person who wrote them. Lines stay sealed until the contest closes.</li><li>If you win and choose to share your wallet address, we keep it and show it only to the host of that contest.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Saved data lives in our app storage. To delete it, remove your saved contests or write to us through the Pi app listing.</li></ul>
 <p><a class="lnk" href="/privacy.html">Full privacy policy</a> · <a class="lnk" href="/terms.html">Terms</a></p>
 <p style="margin-top:24px">This app works on the Pi Network.<br>Pi is a trademark of PI Community Company.</p>
 </div>`;
@@ -352,6 +367,8 @@ function parseRoute() {
     try { id = decodeURIComponent(id); } catch { /* broken link: shows the not-listed page */ }
     return { name: m[1] === 'c' ? 'detail' : 'review', id };
   }
+  const sub = /^\/r\/([\w-]+)\/(all|reviews)$/.exec(h);
+  if (sub) return sub[2] === 'all' ? { name: 'all', id: sub[1], poster: true } : { name: 'roundreviews', id: sub[1] };
   const p = /^\/(r|write)\/(.+)$/.exec(h);
   if (p) { let id = p[2]; try { id = decodeURIComponent(id); } catch { /* not listed */ } return { name: p[1] === 'r' ? 'round' : 'write', id, poster: true }; }
   const poster = { '/': 'home', '/new': 'new', '/new/details': 'newdetails', '/results': 'results', '/mine': 'mine' }[h];
@@ -366,10 +383,10 @@ function render() {
   const chipsWas = $app.querySelector('.chips');
   if (chipsWas) S.chipX = chipsWas.scrollLeft;
   rounds.left(r.name);
-  const html = r.poster ? rounds.page(r) : r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
+  const html = r.poster ? rounds.page(r) : r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'roundreviews' ? roundReviews(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
   $app.className = r.poster ? 'app pg' : 'app' + (['detail', 'review'].includes(r.name) ? ' has-bar' : '');
   $app.innerHTML = html;
-  if (!r.poster && !listingsAsked) { listingsAsked = true; loadListings(); } // the free store counts every read
+  if (!r.poster && !listingsAsked && !isRoundId(r.id)) { listingsAsked = true; loadListings(); } // the free store counts every read
   const chips = $app.querySelector('.chips');
   if (chips) chips.scrollLeft = S.chipX;
   syncPost(); syncReview();
@@ -434,7 +451,7 @@ function push(hash) {
 }
 function back(then) {
   if (leaving) { queued = () => back(then); return; }
-  if (at > 0) { afterMove = then || null; history.back(); } else swap(parseRoute().poster || parseRoute().name === 'about' ? '#/' : '#/elsewhere', then);
+  if (at > 0) { afterMove = then || null; history.back(); } else if (isRoundId(parseRoute().id) && !['round', 'write'].includes(parseRoute().name)) swap('#/r/' + parseRoute().id, then); else swap(parseRoute().poster || parseRoute().name === 'about' ? '#/' : '#/elsewhere', then);
 }
 let lastNarrow = innerWidth < 360;
 addEventListener('resize', () => { const n = innerWidth < 360; if (n !== lastNarrow) { lastNarrow = n; rerenderKeepFocus(); } });
@@ -541,7 +558,7 @@ function outsideSheet() {
 function markSigning() { document.documentElement.classList.toggle('signing', S.signing); }
 async function signIn() {
   if (!pi.canSignIn()) { pendingAfter = null; return outsideSheet(); }
-  const btn = sheetEl?.querySelector('[data-act=do-signin]');
+  const btn = (sheetEl || $app).querySelector('[data-act=do-signin]');
   if (btn) { btn.textContent = 'Signing in…'; btn.setAttribute('aria-disabled', 'true'); }
   try {
     const auth = await pi.authenticate(S.config.sandbox, (p) => { S.incomplete = p; });
@@ -754,13 +771,13 @@ async function postReview() {
     S.past.at = 0;
     if (S.review !== f) { toast('Review posted'); return; } // already went somewhere else
     // Leave the form out of history: Back from the contest leads to where the person came from.
-    const to = '#/c/' + encodeURIComponent(f.id);
+    const to = isRoundId(f.id) ? `#/r/${f.id}/reviews` : '#/c/' + encodeURIComponent(f.id);
     if (at > 0 && trail[at - 1] === to) { afterMove = () => toast('Review posted'); history.back(); } else swap(to, () => toast('Review posted'));
   } catch (e) {
     f.sending = false;
     if (e.code === 'already_reviewed') return warnReplace(f); // written elsewhere since this form opened
     if (S.review === f) syncReview();
-    toast(e.code === 'signin_required' ? 'Sign in again to post.' : "Couldn't post. Try again.");
+    toast(e.code === 'signin_required' ? 'Sign in again to post.' : e.code === 'entrants_only' ? 'Only people who entered can review it.' : "Couldn't post. Try again.");
   }
 }
 
@@ -930,7 +947,7 @@ async function loadListings(manual) {
 }
 const rounds = createRounds({
   S, DEMO, api, pi, flow, esc, icon, logo, account, payer, now, $app, toast, openSheet, closeSheet, requireSignIn, outsideSheet, push, swap, back, onPaid, ago: agoText,
-  route: parseRoute, redraw: rerenderKeepFocus,
+  route: parseRoute, redraw: rerenderKeepFocus, sheetOpen: () => !!sheetEl,
 });
 S.signing = !!localStorage.getItem(LS.signed) && pi.canSignIn();
 markSigning();

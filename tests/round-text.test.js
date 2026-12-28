@@ -53,3 +53,38 @@ test('B13 one line: breaks become spaces, too long is cut, half a character neve
   assert.equal(T.oneLine('x'.repeat(90), 80).length, 80);
   assert.equal(T.oneLine('x'.repeat(79) + '😀', 80), 'x'.repeat(79));
 });
+
+const D = 24 * H, won = (o) => r({ role: 'winner', stage: 'sent', closes: now - 3 * D, mine: { id: 'e', text: 'Cart Blanche' }, picked: { entryId: 'e', at: now - 2 * D, text: 'Cart Blanche', username: 'sample_leo' }, sentAt: now - H, ...o });
+test('B17 the prize I wait for: said sent first, then where to send, then waiting; oldest first; for fun never', () => {
+  const l = [won({ id: 'w', stage: 'sending' }), won({ id: 'a', stage: 'address' }), won({ id: 's2' }), won({ id: 's1', picked: { at: now - 5 * D, text: 'x' } }), won({ id: 'f', stage: 'done', prize: 0 }), won({ id: 'h', role: 'host' }), won({ id: 'g', stage: 'received' })];
+  const order = []; for (let k = l; k.length;) { const f = T.frontRound(k); if (!f) break; order.push(f.id); k = k.filter((x) => x !== f); }
+  assert.deepEqual(order, ['s1', 's2', 'a', 'w']);
+});
+test('B17 what the winner and the host read', () => {
+  const w = T.winnerAsk(won(), now); assert.equal(w.ask, 'Did 5 Pi arrive from sample_mira?'); assert.match(w.sub, /^Marked sent .*\d\.$/); assert.deepEqual([w.first[1], w.more[1]], ['I got my 5 Pi', 'Not yet']);
+  assert.equal(T.winnerAsk(won({ stage: 'address' }), now).ask, 'Tell sample_mira where to send 5 Pi');
+  assert.equal(T.winnerAsk(won({ stage: 'received' }), now), null);
+  assert.equal(T.hostAsk(won({ stage: 'address' }), now).first, undefined, 'no address yet: nothing to press');
+  assert.equal(T.hostAsk(won({ stage: 'sending' }), now).ask, 'Send 5 Pi to sample_leo');
+  assert.equal(T.hostAsk(won({ stage: 'notyet' }), now).ask, 'The winner hasn’t received it yet');
+});
+test('B18 the mark: received only by the winner; everything in between is just not confirmed', () => {
+  assert.deepEqual(T.stampOf(won({ stage: 'received', receivedAt: Date.UTC(2027, 0, 9, 3) }), true), { ok: true, title: '5 Pi received', text: 'From sample_mira. The winner confirmed it Jan 9' });
+  for (const s of ['address', 'sending', 'sent', 'notyet', 'unconfirmed']) assert.equal(T.stampOf(won({ stage: s })).title, '5 Pi not confirmed', s);
+  assert.equal(T.stampOf(won({ stage: 'unconfirmed', sentAt: null })).text, 'Not marked sent yet. Waiting for the winner.');
+  assert.equal(T.stampOf(won({ stage: 'done', prize: 0 })), null);
+  assert.equal(T.pickingText(r({ closes: now - 6 * D }), now), 'Being picked'); assert.equal(T.pickingText(r({ closes: now - 7 * D }), now), 'Waiting for the host to pick');
+});
+test('B19 Mine: my turn first (winner before host), then waiting, open, done; every row has words', () => {
+  const all = [];
+  for (const [role, stages] of [['host', { picking: 'pick', empty: null, address: null, sending: 'send', sent: null, notyet: null, received: null, done: null, open: null, hidden: null }], ['winner', { address: 'address', sending: null, sent: 'answer', notyet: null, received: null, done: null }], ['entrant', { open: null, picking: null, unconfirmed: null, received: null, done: null, hidden: null }]])
+    for (const [stage, todo] of Object.entries(stages)) all.push(won({ id: `${role}-${stage}`, role, stage, todo, prize: stage === 'done' ? 0 : 5, receivedAt: stage === 'received' ? now : null, closes: stage === 'open' ? now + D : now - 3 * D }));
+  const g = T.mineGroups(all, now), ids = (k) => g[k].map((x) => x.id).sort();
+  assert.deepEqual(g.todo.map((x) => x.role), ['winner', 'winner', 'host', 'host']);
+  assert.deepEqual(ids('waiting'), ['entrant-picking', 'host-address', 'host-notyet', 'host-sent', 'winner-notyet', 'winner-sending']);
+  assert.deepEqual(ids('open'), ['entrant-open', 'host-open']);
+  assert.equal(Object.values(g).flat().length, all.length);
+  for (const x of all) { const t = x.todo ? T.todoCard(x) : T.mineRow(x, now, KST); assert.ok(!/undefined|null|NaN/.test(JSON.stringify(t)), `${x.id} ${JSON.stringify(t)}`); }
+  assert.equal(T.mineRow(all.find((x) => x.id === 'winner-done'), now).sub, 'You won · For fun');
+  assert.equal(T.mineRow(all.find((x) => x.id === 'entrant-unconfirmed'), now).sub, 'Not picked · See the winner');
+});

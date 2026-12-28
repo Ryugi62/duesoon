@@ -1,5 +1,5 @@
 // Use cases for rounds. One file per person and act, so nobody's write can touch another's:
-// rounds/<id>/round.json, entry/<uid>, pick, wallet, sent, notyet, received, report/<target>/<uid>, override/<target>
+// rounds/<id>/round.json, entry/<uid>, pick, wallet, sent, notyet, received, report/<target>/<uid>, appeal/<target>, override/<target>
 import * as R from './rounds.js';
 import { HttpError, me, maybeMe } from './auth.js';
 
@@ -11,10 +11,10 @@ async function load(deps, prefix = 'rounds/') {
   for (const [path, v] of await deps.store.entries(prefix)) {
     if (!v) continue;
     const [, id, kind, a, b] = path.replace(/\.json$/, '').split('/');
-    const f = (by[id] ||= { entries: {}, reports: {}, override: {} });
+    const f = (by[id] ||= { entries: {}, reports: {}, appeal: {}, override: {} });
     if (kind === 'entry') f.entries[a] = v;
     else if (kind === 'report') (f.reports[a] ||= {})[b] = v;
-    else if (kind === 'override') f.override[a] = v;
+    else if (kind === 'override' || kind === 'appeal') f[kind][a] = v;
     else f[kind] = v;
   }
   return Object.values(by).filter((f) => f.round);
@@ -31,7 +31,7 @@ async function answer(deps, id, uid) { return { ok: true, round: R.viewOf(await 
 // ---------- reading ----------
 export async function listRounds(deps, token) {
   const [uid, all] = await Promise.all([maybeMe(deps, token), load(deps)]);
-  return { mineKnown: !token || !!uid, rounds: R.openRounds(all, uid, deps.now()).map((f) => R.viewOf(f, uid, deps.now())) };
+  return { mineKnown: !token || !!uid, rounds: R.openRounds(all, uid, deps.now()).map((f) => R.viewOf(f, uid, deps.now())), mine: uid ? mineOf(deps, all, uid) : null };
 }
 export async function listResults(deps, token, from) {
   const [uid, all] = await Promise.all([maybeMe(deps, token), load(deps)]);
@@ -44,10 +44,13 @@ export async function getRound(deps, token, id) {
   if (!R.roleOf(f, uid)) refuseHidden(f);
   return { mineKnown: !token || !!uid, round: R.viewOf(f, uid, deps.now(), true) };
 }
+function mineOf(deps, all, uid) {
+  const items = all.filter((f) => R.roleOf(f, uid)).map((f) => R.viewOf(f, uid, deps.now())).sort((a, b) => b.closes - a.closes);
+  return { todo: items.filter((x) => x.todo).length, items };
+}
 export async function listMine(deps, token) {
   const u = await me(deps, token);
-  const items = (await load(deps)).filter((f) => R.roleOf(f, u.uid)).map((f) => R.viewOf(f, u.uid, deps.now())).sort((a, b) => b.closes - a.closes);
-  return { todo: items.filter((x) => x.todo).length, items };
+  return mineOf(deps, await load(deps), u.uid);
 }
 
 // ---------- opening: only from a completed payment ----------
@@ -150,6 +153,25 @@ export async function report(deps, token, body) {
   if (!R.REPORT_REASONS.includes(body.why)) throw new HttpError(400, 'invalid');
   await deps.store.put(key(f.round.id, 'report', target, u.uid), { why: body.why, at: deps.now() });
   return { ok: true };
+}
+// The person whose line or contest is hidden asks us to look again.
+export async function appeal(deps, token, body) {
+  const u = await me(deps, token);
+  const f = await one(deps, body?.roundId);
+  const e = body.entryId == null ? null : entryById(f, body.entryId);
+  if (body.entryId != null && !e) throw new HttpError(404, 'no_entry');
+  if ((e || f.round).uid !== u.uid) throw new HttpError(403, 'not_yours');
+  const target = e ? e.id : R.WHOLE;
+  if (!R.isHidden(f, target)) throw new HttpError(409, 'not_hidden');
+  await deps.store.create(key(f.round.id, 'appeal', target), { at: deps.now() });
+  return answer(deps, f.round.id, u.uid);
+}
+// What we still have to look at (scripts/flagged.mjs). Not reachable from outside.
+export async function flagged(deps) {
+  return (await load(deps)).flatMap((f) => R.toLookAt(f).map((t) => ({
+    roundId: f.round.id, target: t, text: t === R.WHOLE ? f.round.prompt : entryById(f, t)?.text, why: R.whyHidden(f, t),
+    reports: Object.keys(f.reports[t] || {}).length, asked: !!f.appeal[t], hidden: R.isHidden(f, t),
+  })));
 }
 // Us, after looking at a report: hide or bring back. deps.admins comes from the server's settings; empty = nobody.
 export async function moderate(deps, token, body) {

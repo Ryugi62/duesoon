@@ -4,7 +4,7 @@ import * as RH from './round-handlers.js';
 
 const POST = {
   reviews: H.postReview, entries: RH.submitEntry, pick: RH.pickWinner, wallet: RH.shareWallet,
-  sent: RH.markSent, received: RH.answerReceived, reports: RH.report, moderate: RH.moderate,
+  sent: RH.markSent, received: RH.answerReceived, reports: RH.report, appeals: RH.appeal, moderate: RH.moderate,
 };
 // Pages everyone sees alike when signed out. The front server may keep them a minute, so many visitors cost one read.
 export const sharable = (method, path, token) => method === 'GET' && !token && ['listings', 'past', 'rounds', 'results'].includes(path);

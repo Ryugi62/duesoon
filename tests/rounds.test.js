@@ -244,7 +244,8 @@ test('B6 a report hides it for the reporter, three accounts hide it for all, a h
   assert.deepEqual(v.entries.find((x) => x.id === e), { id: e, hidden: true });
   const own = await d.see(id, 'leo'); assert.equal(own.mine.text, 'Buy my course'); assert.equal(own.mine.hidden, true);
   assert.deepEqual(err(await d.post('pick', 'mira', { roundId: id, entryId: e })), [409, 'hidden']);
-  assert.ok(!JSON.stringify(own).includes('sample_joon') && !JSON.stringify(own).includes('spam'), 'the writer is not told who reported');
+  assert.ok(!JSON.stringify(own).includes('sample_joon') && !JSON.stringify(own).includes('u-'), 'the writer is not told who reported');
+  assert.equal(own.mine.why, 'spam', 'the writer hears the reason most people gave'); assert.ok(!JSON.stringify(v).includes('"why"'), 'nobody else does');
 });
 
 test('B6 refused: own things, signed out, no reason, sealed lines; a picked line does not vanish; we can undo or hide', async () => {
@@ -279,6 +280,28 @@ test('B6 a contest reported by three takes no more lines and leaves the lists; w
   d.t = T0 + 8 * DAY; assert.equal((await d.post('pick', 'mira', { roundId: id, entryId: 'x' }))[0], 410);
   await d.post('moderate', 'boss', { roundId: id, hidden: false });
   assert.equal((await d.see(id)).stage, 'picking');
+});
+
+test('B20 asking us to look again: only the writer, only when hidden; it shows up in what we have to look at', async () => {
+  const d = rig(), id = await d.open(); await d.enter(id, 'leo', 'A'); await d.enter(id, 'ana', 'B'); d.t = T0 + 8 * DAY;
+  const e = await d.entryOf(id, 'A'), ask = (who, o = {}) => d.post('appeals', who, { roundId: id, entryId: e, ...o });
+  assert.deepEqual(err(await ask('leo')), [409, 'not_hidden']);
+  for (const w of ['ana', 'joon', 'noor']) await d.post('reports', w, { roundId: id, entryId: e, why: 'spam' });
+  assert.equal((await ask(''))[0], 401); assert.deepEqual(err(await ask('ana')), [403, 'not_yours']); assert.deepEqual(err(await ask('leo', { entryId: 'x' })), [404, 'no_entry']);
+  assert.equal((await d.see(id, 'leo')).mine.asked, false);
+  assert.equal((await ask('leo'))[1].round.mine.asked, true); assert.equal((await ask('leo'))[0], 200, 'twice is fine');
+  const { flagged } = await import('../public/core/round-handlers.js');
+  const f = await flagged(d); assert.equal(f.length, 1); assert.deepEqual([f[0].target, f[0].text, f[0].reports, f[0].asked], [e, 'A', 3, true]);
+  d.t += 1; await d.post('moderate', 'boss', { roundId: id, entryId: e, hidden: false }); assert.equal((await flagged(d)).length, 0, 'looked at');
+  for (const w of ['ana', 'joon', 'noor']) await d.post('reports', w, { roundId: id, why: 'hate' });
+  assert.equal((await d.see(id, 'mira')).why, 'hate'); assert.equal((await ask('leo', { entryId: null }))[0], 403);
+  assert.equal((await ask('mira', { entryId: null }))[1].round.asked, true);
+});
+
+test('B8 signed in, the open list brings Mine along (one read of the store); signed out it does not', async () => {
+  const { d, id } = await picked();
+  const r = (await d.call('GET', 'rounds', 'leo'))[1]; assert.deepEqual([r.mine.todo, r.mine.items[0].id, r.mine.items[0].todo], [1, id, 'address']);
+  assert.equal((await d.call('GET', 'rounds', ''))[1].mine, null);
 });
 
 test('B7 nobody can change or delete what someone else wrote', async () => {
