@@ -96,6 +96,7 @@ The list of contests on other sites (A items below) is kept in the code and swit
 - B25 The Reviews row shows once a line is picked, or 7 days after closing without a pick. Where Entries and Reviews rows are under the poster, the ··· menu leaves both out; while host and winner have a step there, the menu has them.
 - B26 `#/results` calls contests without a pick Not picked yet, and 7 days after closing their row says Waiting for the host to pick, like the contest itself. The owner of something hidden taps Ask us to check again.
 - B27 After my review of a contest is posted, or was read on its reviews page, the Reviews row says Read, not Write one.
+- B28 The question at the top of a card (prize I wait for, result, pick, Mine, hidden, nobody wrote) opens in full, as The whole question, by a tap (44 high) or Enter or Space, only while it is cut there. One that fits stays plain words. The ··· and Details sheets show their title whole.
 - B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
 - The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
 

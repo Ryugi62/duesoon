@@ -1,6 +1,6 @@
 """Screens after a contest closes: picking, the prize, results, Mine, reports, reviews.
 
-Usage: python3 tests/after_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--sizes 390x844,...] [--only flow,looks,...] [--patience N] [--jobs N]
+Usage: python3 tests/after_test.py BASE_URL [--shots DIR] [--engines chromium,webkit] [--sizes 390x844,...] [--only flow,looks,whole390dark,...] [--patience N] [--jobs N]
 """
 import asyncio, json, sys, time
 import posters_test as P
@@ -158,6 +158,50 @@ async def others(b, eng):
     c, p = await mk(b, contest('r-t', lines=[(f'made-up-{i}', f'sample_{i}', f'Line number {i}') for i in range(45)], pick=40), '#/r/r-t/all', user=False); ck(await p.locator('.en').count() == 30 and 'Line number 40' in await T(p, '.en >> nth=0'), '30 first'); await p.evaluate("document.getElementById('scr').scrollTop = 1e6"); await p.wait_for_function("document.querySelectorAll('.en').length === 45"); await done(c, p, 'many')
 
 
+Q80 = 'What should we call the little free library outside our old school gate in July?'
+KO80 = '비 오는 날 정류장에서 버스를 기다리는 사람들에게 우리 동네 작은 책방이 건네고 싶은 따뜻한 인사 한 줄을 지어 주세요 짧아도 좋고 길어도 돼요'
+# The element that shows the question, and whether any of it is out of sight.
+SEEN = """q => { const e = [...document.querySelectorAll('.pg .sm *, .pg .c2')].filter(e => !e.children.length && e.textContent === q).find(e => { const r = e.getBoundingClientRect(); return r.width && r.left >= 0 && r.right <= innerWidth + 1 }); if (!e) return null;
+const t = e.closest('.pq') || e, a = getComputedStyle(t, '::after'), r = t.getBoundingClientRect(), up = a.content === 'none' ? 0 : -parseFloat(a.top), hit = y => !!document.elementFromPoint(r.left + r.width / 2, y)?.closest('.pq');
+return { cut: e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1, role: t.getAttribute('role'), tab: t.tabIndex, x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height + 2 * up, top: hit(r.top - up + 1), low: hit(r.bottom + up - 1) } }"""
+WHOLE = "() => { const h = document.querySelector('.sheet h2'); return [h.textContent, h.scrollHeight <= h.clientHeight + 1 && h.scrollWidth <= h.clientWidth] }"
+
+
+def whole(w, h, theme):
+    """A question cut at the top of a card opens in full by a tap or the keyboard; one that fits stays plain. Sheets show their title whole."""
+    async def run(b, eng):
+        mine = [(ME, NAME, 'Cart Blanche')] + MADE[:3]; host = dict(host=ME, host_name=NAME)
+        at = [('mine', '#/mine', None), ('front', '#/', None), ('winner', '', dict(lines=mine, pick=0, stage='sending')), ('received', '', dict(lines=mine, pick=0, stage='received')), ('host', '', dict(lines=MADE, pick=0, stage='sending', **host)), ('pick', '', dict(lines=MADE, **host)),
+              ('picklist', '#/r/r-pick/all', None), ('hidden', '', dict(lines=mine, hide=['r-hidden-e0'])), ('nobody', '', host), ('fun', '', dict(lines=MADE, pick=0, prize=0))]
+        for q in (Q80, KO80, 'Name it'):
+            files = {}
+            for name, _, kw in at:
+                if kw is not None: files.update(contest(f'r-{name}', prompt=q, details='Two words are best.', **kw))
+            c, p = await mk(b, files, '#/mine', w, h, theme); lang = {Q80: 'en', KO80: 'ko'}.get(q, 'short')
+            for name, to, _ in at:
+                tag = f'{eng} {w} {theme} {name} {lang}'; await p.evaluate('h => { location.hash = h }', to or f'#/r/r-{name}')
+                await p.wait_for_function(f'q => location.hash && ({SEEN})(q)', arg=q); await p.wait_for_timeout(150); m = await p.evaluate(SEEN, q)
+                if '--print' in sys.argv: print(tag, 'cut' if m['cut'] else 'fits', m['role'], round(m['h']))
+                await p.mouse.click(m['x'], m['y']); await p.wait_for_timeout(120); n = await p.locator('.sheet.open').count()
+                if q == 'Name it': ck(not m['cut'], f'{tag}: fits')
+                if not m['cut']: ck(n == 0 and m['role'] is None and m['tab'] == -1, f'{tag}: fits, stays plain'); await look(p, f'q-{name}-{lang}', eng); continue
+                ck(n == 1 and m['role'] == 'button' and m['h'] >= 44 and m['top'] and m['low'], f'{tag}: opens by a tap {m} {n}')
+                if not n: continue
+                ck(await p.evaluate(WHOLE) == ['The whole question', True] and await T(p, '.sheet .scrolls') == q, f'{tag}: all of it'); await look(p, f'q-{name}-{lang}', eng)
+                await p.keyboard.press('Escape'); await p.wait_for_timeout(120); ck(await p.evaluate("!!document.activeElement.closest('.pq')"), f'{tag}: the keyboard is back where it was')
+                for key in ('Enter', ' '):
+                    await p.keyboard.press(key); await p.wait_for_timeout(120); ck(await p.locator('.sheet.open').count() == 1, f'{tag}: opens by {key!r}'); await p.keyboard.press('Escape'); await p.wait_for_timeout(120)
+                await p.wait_for_selector('.sheet', state='detached')
+            for act in ('r-menu', 'r-details', 'r-more'):
+                if act == 'r-more': await done(c, p, f'whole {lang}'); c, p = await mk(b, contest('r-t', prompt=q, closes=2), '#/r/r-t', w, h, theme)
+                else: await p.evaluate("location.hash = '#/r/r-received'")
+                await p.click(f'.pg [data-act={"r-more" if act == "r-more" else "r-menu"}]'); await p.wait_for_selector('.sheet.open')
+                if act == 'r-details': await p.click('.sheet [data-act=r-details]')
+                await look(p, f'q-{act}-{lang}', eng); ck(await p.evaluate(WHOLE) == [q, True], f'{eng} {w} {theme} {act} {lang}: title whole'); await p.keyboard.press('Escape'); await p.wait_for_selector('.sheet', state='detached')
+            await done(c, p, f'whole {lang}')
+    return run
+
+
 async def flow(b, eng):
     """In the demo, one person can go all the way: open, skip, pick, sent, received; and write, skip, win, got it, review."""
     c, p = await mk(b, {}, '#/new', user=False); await p.fill('#np-prompt', 'Name our reading group'); await p.click('#np-pay'); await signin(p); await p.wait_for_selector('#toast.show >> text=Your contest is open.'); await p.wait_for_timeout(400)
@@ -189,4 +233,4 @@ async def looks(b, eng, size):
 
 
 if __name__ == '__main__':
-    asyncio.run(P.main({'host': host, 'winner': winner, 'others': others, 'reviews': reviews, 'flow': flow, 'looks': looks}))
+    asyncio.run(P.main({'host': host, 'winner': winner, 'others': others, 'reviews': reviews, **{f'whole{w}{t}': whole(w, h, t) for w, h in ((390, 844), (320, 640)) for t in ('dark', 'light')}, 'flow': flow, 'looks': looks}))

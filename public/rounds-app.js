@@ -50,6 +50,8 @@ export function createRounds(x) {
   const paidEarlier = () => !!flow.waiting('contest', payer());
 
   // ---------- parts ----------
+  // The question at the top of a card. Cut there, it opens in full (markCut); one that fits is plain words.
+  const question = (r, cls = '') => `<span class="pq" data-id="${esc(r.id)}"><span class="${cls}">${esc(r.prompt)}</span></span>`;
   const DEMO_WORDS = 'Demo wallet and sample contests. No real Pi.';
   // Demo only: a way past the closing day for a contest you opened or wrote in.
   function skippable(id) {
@@ -113,7 +115,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
       + (a.address ? `<div class="sm ln"><span>${r.wallet ? esc(T.shortAddress(r.wallet)) : 'Loading the address…'}</span><button class="tx" data-act="r-copy" data-id="${esc(r.id)}">Copy address</button></div>` : '')
       + (btns.length ? `<div class="acts">${btns.join('')}</div>` : '');
   }
-  const frontCard = (r) => `<article class="po front" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm"><span>${esc(r.prompt)}</span><span class="nw">Your line won</span></div>${won(r.picked.text, 72)}<div class="sp"></div>${askBlock(r, T.winnerAsk(r, now()))}</article>`;
+  const frontCard = (r) => `<article class="po front" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm">${question(r)}<span class="nw">Your line won</span></div>${won(r.picked.text, 72)}<div class="sp"></div>${askBlock(r, T.winnerAsk(r, now()))}</article>`;
   const stamp = (r, short) => { const t = T.stampOf(r, short); return t ? `<div class="stp ${t.ok ? '' : 'w'} ${short ? 'st' : ''}"><b>${esc(tie(t.title))}</b>${esc(tie(t.text))}</div>` : ''; };
   // Under a result: the other lines and what people said about the contest.
   function under(r) {
@@ -129,21 +131,21 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const by = winner ? 'Your line won' : !r.prize ? who : host ? `${who} won` : `${who}, picked by ${esc(r.host || 'the host')}`;
     const right = !r.prize ? '' : `<span class="nw">${a ? `Picked from ${r.count.toLocaleString('en-US')}` : esc(tie(T.closedText(r, now())))}</span>`;
     const end = a ? askBlock(r, a) : r.prize ? stamp(r) : `<div class="ask">Picked by ${esc(r.host || 'the host')}</div><div class="sm ln w5">For fun, no prize</div>`;
-    return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm ${r.prize ? '' : 'two2'}"><span>${esc(r.prompt)}</span>${right}</div>${won(r.picked.text, r.prize ? 84 : 72)}<div class="sm ln mt">${by}</div><div class="sp"></div>${end}</article></div>${a ? `<p class="note ft">${esc(tie(a.foot))}</p>` : under(r)}`;
+    return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm ${r.prize ? '' : 'two2'}">${question(r)}${right}</div>${won(r.picked.text, r.prize ? 84 : 72)}<div class="sm ln mt">${by}</div><div class="sp"></div>${end}</article></div>${a ? `<p class="note ft">${esc(tie(a.foot))}</p>` : under(r)}`;
   }
   function waitingPick(r) {
     return topBar('', dots(r)) + `<div class="solo"><article class="po" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm"><span>${esc(tie(T.closedText(r, now())))}</span></div><h2 class="q" data-size="${T.promptSize(r.prompt)}">${esc(r.prompt)}</h2><div class="sp"></div><div class="ask">${tie(T.pickingText(r, now()))}</div><div class="sm ln w5">${tie(T.prizeShort(r.prize))} · by ${esc(r.host || 'a Pi account')}</div></article></div>${under(r)}`;
   }
   function nobody(r) {
     if (r.role !== 'host') return topBar() + `<div class="solo last">${dashed('Nobody wrote in', esc(r.prompt), '<a class="btn inv" href="#/">See what’s open</a>')}</div>`;
-    return topBar('Pick a winner') + `<div class="solo"><section class="po" style="background:${esc(r.color)}"><div class="sm"><span>${esc(r.prompt)}</span><span class="nw">${esc(tie(T.closedText(r, now())))}</span></div><div class="sp"></div><h2 class="q" data-size="62">Nobody wrote in</h2><p class="pt">${r.prize ? 'You owe no prize. ' : ''}The 1 Pi for opening isn’t returned.</p><div class="sp"></div><a class="btn" href="#/new">Open another one</a></section></div><p class="note ft">Share a contest’s link so people find it before it closes.</p>`;
+    return topBar('Pick a winner') + `<div class="solo"><section class="po" style="background:${esc(r.color)}"><div class="sm">${question(r)}<span class="nw">${esc(tie(T.closedText(r, now())))}</span></div><div class="sp"></div><h2 class="q" data-size="62">Nobody wrote in</h2><p class="pt">${r.prize ? 'You owe no prize. ' : ''}The 1 Pi for opening isn’t returned.</p><div class="sp"></div><a class="btn" href="#/new">Open another one</a></section></div><p class="note ft">Share a contest’s link so people find it before it closes.</p>`;
   }
   // My line, or my contest, was hidden. Only I see this.
   function hiddenPage(r) {
     const whole = r.stage === 'hidden';
     if (whole && r.role !== 'host') return topBar() + `<div class="solo last">${dashed('Hidden after reports', 'This contest isn’t shown to anyone now.', '<a class="btn inv" href="#/">See what’s open</a>')}</div>`;
     const it = whole ? r : r.mine, busy = isBusy(r, 'appeal');
-    return topBar(whole ? 'My contest' : 'My entry') + `<div class="solo ${whole ? 'last' : ''}"><section class="po dash hid"><div class="sm"><span>${whole ? esc(tie(T.prizeShort(r.prize))) : esc(r.prompt)}</span><span class="nw">Hidden</span></div>${won(whole ? r.prompt : r.mine.text, 58, 'dimq')}<div class="sp"></div><div class="ask">Only you can see this</div><p class="note">${T.whyText(it.why)} ${whole ? 'A hidden contest takes no lines.' : 'A hidden entry can’t win.'}</p><button class="btn ghost" data-act="r-appeal" data-id="${esc(r.id)}" aria-disabled="${!!it.asked || busy}">${busy ? BUSY.appeal : it.asked ? 'We’ll take another look' : 'Ask us to check again'}</button></section></div>${whole ? '' : under(r)}`;
+    return topBar(whole ? 'My contest' : 'My entry') + `<div class="solo ${whole ? 'last' : ''}"><section class="po dash hid"><div class="sm">${whole ? `<span>${esc(tie(T.prizeShort(r.prize)))}</span>` : question(r)}<span class="nw">Hidden</span></div>${won(whole ? r.prompt : r.mine.text, 58, 'dimq')}<div class="sp"></div><div class="ask">Only you can see this</div><p class="note">${T.whyText(it.why)} ${whole ? 'A hidden contest takes no lines.' : 'A hidden entry can’t win.'}</p><button class="btn ghost" data-act="r-appeal" data-id="${esc(r.id)}" aria-disabled="${!!it.asked || busy}">${busy ? BUSY.appeal : it.asked ? 'We’ll take another look' : 'Ask us to check again'}</button></section></div>${whole ? '' : under(r)}`;
   }
 
   // ---------- picking ----------
@@ -153,12 +155,12 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const list = pickable(r), at = list.indexOf(selected(r)), many = list.length >= 7, id = esc(r.id);
     const bars = list.length <= 20 ? list.map((_, i) => `<i class="${i === at ? 'on' : i < at ? 'was' : ''}"></i>`).join('') : `<i class="was" id="pk-bar"></i><i style="flex:1"></i>`;
     return topBar('Pick a winner', `<span class="note" id="pk-n"></span>${many ? `<a class="lnk" href="#/r/${id}/all">See all</a>` : ''}`)
-      + `<div class="bars" aria-hidden="true">${bars}</div><div class="px" id="px" tabindex="-1" role="group" aria-label="Lines">${list.map((e, i) => `<article class="po" style="background:${esc(r.color)}" data-entry="${esc(e.id)}"><div class="sm"><span>${esc(r.prompt)}</span>${x44('r-report', 'Report this entry', 'dots', `data-id="${id}" data-e="${esc(e.id)}"`)}</div><div class="sp"></div>${won(e.text, 84)}<div class="sp"></div><div class="sm ln"><span>${esc(e.username || 'A Pi account')}</span>${i < list.length - 1 ? `<button class="tx nw" data-act="p-next">${innerWidth < 360 ? 'Swipe' : 'Swipe for the next'}</button>` : ''}</div></article>`).join('')}</div>
+      + `<div class="bars" aria-hidden="true">${bars}</div><div class="px" id="px" tabindex="-1" role="group" aria-label="Lines">${list.map((e, i) => `<article class="po" style="background:${esc(r.color)}" data-entry="${esc(e.id)}"><div class="sm">${question(r)}${x44('r-report', 'Report this entry', 'dots', `data-id="${id}" data-e="${esc(e.id)}"`)}</div><div class="sp"></div>${won(e.text, 84)}<div class="sp"></div><div class="sm ln"><span>${esc(e.username || 'A Pi account')}</span>${i < list.length - 1 ? `<button class="tx nw" data-act="p-next">${innerWidth < 360 ? 'Swipe' : 'Swipe for the next'}</button>` : ''}</div></article>`).join('')}</div>
 <div class="npp"><button class="btn" data-act="p-ask" data-id="${id}" aria-disabled="${!!rd.doing}">${isBusy(r, 'pick') ? BUSY.pick : 'Pick this one'}</button><p class="note">You’ll confirm once. A pick can’t be changed.</p></div>`;
   }
   function pickList(r) {
     const e = selected(r);
-    return topBar('Pick a winner') + `<div class="ph2"><h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><p class="note">${esc(tie(T.closedText(r, now())))} · ${T.entriesText(r.count)} · ${tie(T.prizeShort(r.prize))}</p></div><div class="scr" id="scr" role="radiogroup" aria-label="Lines">${chunk(r)}</div>
+    return topBar('Pick a winner') + `<div class="ph2"><h2 class="${kr(r.prompt)}">${question(r, 'c2')}</h2><p class="note">${esc(tie(T.closedText(r, now())))} · ${T.entriesText(r.count)} · ${tie(T.prizeShort(r.prize))}</p></div><div class="scr" id="scr" role="radiogroup" aria-label="Lines">${chunk(r)}</div>
 <div class="npp ln1"><button class="btn" data-act="p-ask" data-id="${esc(r.id)}" aria-disabled="${!!rd.doing}"><span id="pl-btn">${isBusy(r, 'pick') ? BUSY.pick : `Pick “${esc(e.text)}”`}</span></button></div>`;
   }
   const CHUNK = 30;
@@ -226,7 +228,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     if (!all.length) return box('Nothing here yet', 'Lines you write and contests you open will show up here.', '<a class="btn inv" href="#/">Find one to write for</a>');
     const g = T.mineGroups(all, now());
     const off = rd.mine.error ? `<div class="ban" role="status"><span>Offline. Showing yours from ${x.ago(rd.at)}.</span><button class="lnk" data-act="r-retry">Retry</button></div>` : '';
-    const cards = g.todo.map((r) => { const c = T.todoCard(r); return `<section class="po td" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm"><span>${esc(r.prompt)}</span><span class="nw">${r.role === 'host' ? 'You’re the host' : 'You won'}</span></div><div class="h ask">${esc(tie(c.h))}</div><a class="btn" href="#/r/${esc(r.id)}">${c.btn}</a></section>`; }).join('');
+    const cards = g.todo.map((r) => { const c = T.todoCard(r); return `<section class="po td" style="background:${esc(r.color)}" data-round="${esc(r.id)}"><div class="sm">${question(r)}<span class="nw">${r.role === 'host' ? 'You’re the host' : 'You won'}</span></div><div class="h ask">${esc(tie(c.h))}</div><a class="btn" href="#/r/${esc(r.id)}">${c.btn}</a></section>`; }).join('');
     const part = (t, l) => (l.length ? hd(t) + l.map((r) => { const w = T.mineRow(r, now()); return mr(r, w.title, tie(w.sub)); }).join('') : '');
     return `${top}${off}<div class="scr" id="scr">${cards || '<h1 class="ntd">Nothing to do</h1>'}${part('Waiting', g.waiting)}${part('Open', g.open)}${part('Done', g.done)}</div>`;
   }
@@ -399,12 +401,17 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     let n = lst ? 5 : Math.ceil(q.offsetHeight / (f * 1.16));
     for (q.style.webkitLineClamp = n; !lst && n > 1 && tall(); q.style.webkitLineClamp = n) n--;
   }
+  // Only words that really are cut can be pressed. Measured again whenever the screen is drawn or changes size.
+  function markCut(q) {
+    const t = q.firstElementChild, cut = t.scrollWidth > t.clientWidth || t.scrollHeight > t.clientHeight + 1;
+    for (const [k, v] of [['role', 'button'], ['tabindex', '0'], ['aria-haspopup', 'dialog'], ['data-act', 'r-question']]) if (cut) q.setAttribute(k, v); else q.removeAttribute(k);
+  }
   // Only the lines near the one on screen are measured: there can be a thousand.
   function fitPick() {
     const px = document.getElementById('px');
     if (!px) return;
     const r = find(x.route().id), list = pickable(r), at = Math.max(0, list.indexOf(selected(r))), size = `${px.clientWidth}x${px.clientHeight}`;
-    for (let i = Math.max(0, at - 1); i <= Math.min(list.length - 1, at + 1); i++) { const po = px.children[i]; if (po.dataset.fit !== size) { fitWon(po); po.dataset.fit = size; } }
+    for (let i = Math.max(0, at - 1); i <= Math.min(list.length - 1, at + 1); i++) { const po = px.children[i]; if (po.dataset.fit !== size) { fitWon(po); markCut(po.querySelector('.pq')); po.dataset.fit = size; } }
     document.getElementById('pk-n').textContent = innerWidth < 360 && list.length >= 7 ? `${at + 1}/${list.length}` : `${at + 1} of ${list.length}`;
     const bar = document.getElementById('pk-bar');
     if (bar) bar.style.flex = `0 0 ${((at + 1) / list.length) * 100}%`;
@@ -450,6 +457,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   }
   function fit() {
     for (const po of $app.querySelectorAll('.po')) if (!po.closest('.px')) fitPoster(po);
+    for (const q of $app.querySelectorAll('.pq')) if (!q.closest('.px')) markCut(q);
     if (document.getElementById('px')) showPick();
     const el = document.getElementById('deck');
     if (el) fitPeek(el);
@@ -702,22 +710,20 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
     const r = find(id), ta = document.getElementById('line');
     if (!r) return;
     if (ta) ta.focus({ preventScroll: true }); // closing the sheet gives the cursor back
-    x.openSheet(`<h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><p class="note" style="margin:4px 0 12px">Details from ${esc(r.host || 'the host')}</p><p class="scrolls${kr(r.details)}">${esc(r.details)}</p><button class="btn ghost" data-act="close-sheet" style="margin-top:16px">Close</button>`).classList.add('tall');
+    x.openSheet(`<h2 class="wt${kr(r.prompt)}">${esc(r.prompt)}</h2><p class="note" style="margin:4px 0 12px">Details from ${esc(r.host || 'the host')}</p><p class="scrolls${kr(r.details)}">${esc(r.details)}</p><button class="btn ghost" data-act="close-sheet" style="margin-top:16px">Close</button>`).classList.add('tall');
   }
   function more(id) {
     const r = find(id);
     if (!r) return;
-    x.openSheet(`<h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><button class="btn ghost" style="margin-top:16px" data-act="r-share" data-id="${esc(id)}">Share this contest</button>${r.role === 'host' ? '' : `<button class="btn ghost" style="margin-top:8px" data-act="r-report" data-id="${esc(id)}">Report this contest</button>`}<button class="not" data-act="close-sheet">Close</button>`);
+    x.openSheet(`<h2 class="wt${kr(r.prompt)}">${esc(r.prompt)}</h2><button class="btn ghost" style="margin-top:16px" data-act="r-share" data-id="${esc(id)}">Share this contest</button>${r.role === 'host' ? '' : `<button class="btn ghost" style="margin-top:8px" data-act="r-report" data-id="${esc(id)}">Report this contest</button>`}<button class="not" data-act="close-sheet">Close</button>`);
   }
   // On a result: the parts that have no room on the poster.
   function menu(id) {
     const r = find(id), rows = !askOf(r), pickedOther = r.picked?.text && r.role !== 'winner', eid = esc(r.picked?.entryId), g = (act, t, more = '') => `<button class="btn ghost" style="margin-top:8px" data-act="${act}" data-id="${esc(id)}" ${more}>${t}</button>`;
-    x.openSheet(`<h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><div style="height:8px"></div>${rows ? '' : (r.count > 0 ? g('r-all', 'All entries') : '') + g('r-reviews', 'Reviews')}${r.details ? g('r-details', 'Details') : ''}${g('r-share', 'Share this contest')}${pickedOther ? g('r-report', 'Report the picked entry', `data-e="${eid}"`) : ''}${r.role === 'host' ? '' : g('r-report', 'Report this contest')}<button class="not" data-act="close-sheet">Close</button>`).classList.add('tall', 'roll');
+    x.openSheet(`<h2 class="wt${kr(r.prompt)}">${esc(r.prompt)}</h2><div style="height:8px"></div>${rows ? '' : (r.count > 0 ? g('r-all', 'All entries') : '') + g('r-reviews', 'Reviews')}${r.details ? g('r-details', 'Details') : ''}${g('r-share', 'Share this contest')}${pickedOther ? g('r-report', 'Report the picked entry', `data-e="${eid}"`) : ''}${r.role === 'host' ? '' : g('r-report', 'Report this contest')}<button class="not" data-act="close-sheet">Close</button>`).classList.add('tall', 'roll');
   }
-  function whole(po) { // a line cut with …: all of it
-    const q = po.querySelector('.won.cut');
-    if (q) x.openSheet(`<h2>The whole line</h2><p class="scrolls" style="margin-top:8px">${esc(q.textContent)}</p><button class="btn ghost" data-act="close-sheet" style="margin-top:16px">Close</button>`).classList.add('tall');
-  }
+  // Words cut with …: all of them.
+  const whole = (title, text, cls = '') => x.openSheet(`<h2>${title}</h2><p class="scrolls${cls}" style="margin-top:8px">${esc(text)}</p><button class="btn ghost" data-act="close-sheet" style="margin-top:16px">Close</button>`).classList.add('tall');
   async function share(id) {
     const url = `${location.origin}/${DEMO ? '?demo=1' : ''}#/r/${encodeURIComponent(id)}`, r = find(id);
     x.closeSheet();
@@ -765,6 +771,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   const acts = {
     'r-write': (t) => openWriter(t.dataset.id, t), 'r-submit': submit, 'r-details': (t) => details(t.dataset.id), 'r-more': (t) => more(t.dataset.id),
     'r-share': (t) => share(t.dataset.id), 'r-report': (t) => reportSheet(t.dataset.id, t.dataset.e), 'r-report-go': (t) => sendReport(t.dataset.id, t.dataset.e),
+    'r-question': (t) => { const { prompt } = find(t.dataset.id); whole('The whole question', prompt, kr(prompt)); },
     'r-menu': (t) => menu(t.dataset.id), 'r-all': (t) => x.push(`#/r/${t.dataset.id}/all`), 'r-reviews': (t) => x.push(`#/r/${t.dataset.id}/reviews`),
     'p-ask': (t) => askPick(t.dataset.id), 'p-go': (t) => pick(t.dataset.id, t.dataset.e), 'p-next': () => movePick(1),
     'r-wallet': (t) => wallet(t.dataset.id), 'r-copy': (t) => copyAddress(t.dataset.id), 'r-sent': (t) => askSent(t.dataset.id), 'r-got': (t) => askGot(t.dataset.id), 'r-got-go': (t) => got(t.dataset.id),
@@ -780,9 +787,10 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
       rd.sel[id] = p.dataset.pick;
       for (const b of $app.querySelectorAll('[data-pick]')) b.setAttribute('aria-checked', String(b === p));
       document.getElementById('pl-btn').textContent = `Pick “${selected(find(id)).text}”`;
-    } else if (e.target.closest('.won.cut') && !e.target.closest('a')) whole(e.target.closest('.po'));
+    } else if (e.target.closest('.won.cut') && !e.target.closest('a')) whole('The whole line', e.target.closest('.won.cut').textContent);
   });
   document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.pq[role=button]')) { e.preventDefault(); e.target.click(); return; }
     const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (by && document.getElementById('px') && !x.sheetOpen()) { e.preventDefault(); movePick(by); }
   });

@@ -205,6 +205,13 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .sm .nw,.sm .tx{flex:none}
 .sm.two2{align-items:flex-start}
 .po>.sm.two2>span:first-child{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance;overflow-wrap:anywhere}
+.po>.sm:first-of-type>.pq:first-child{overflow:visible}
+.pq{display:block;position:relative}
+.sm .pq>span{display:block;overflow:hidden;text-overflow:ellipsis}
+.po>.sm.two2>.pq:first-child{display:block}
+.sm.two2 .pq>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.pq[role]{cursor:pointer}
+.sm .pq[role]:after{content:"";position:absolute;inset:-12px 0}
 .won.cut{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .acts{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .front .acts{flex-direction:row}
@@ -317,6 +324,7 @@ textarea.in{height:96px;padding:10px 12px;resize:none;line-height:1.4}
 .sheet.tall{max-height:80%;display:flex;flex-direction:column}
 .sheet.tall>*{flex:none}
 .sheet .scrolls{flex:0 1 auto;min-height:0;overflow-y:auto;touch-action:pan-y;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.wt{overflow-wrap:anywhere;text-wrap:balance}
 .c2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance}
 .opt{display:flex;align-items:center;gap:12px;width:100%;height:48px;font-weight:500}
 .rd{width:22px;height:22px;border-radius:50%;border:2px solid var(--mut);flex:none}
