@@ -64,7 +64,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A24 Paid and not saved yet is kept in one place, the box on the device, and Post draws from it: Post tab, Back, Back to Explore, reload, signing out and in, and a sign-in that fails or never answers all still show We got your payment. `start` in payments.js is the only place a payment begins, and it refuses the same thing (listing or reminders) while one is waiting. A sent payment only the wallet remembers goes into the same box. The server refuses a second reminders unlock. Another person on the device is not told and not locked.
 - A23 An earlier review is never replaced without the writer knowing: the form asks each time whose review it knows about (closing the sign-in sheet while signing in changes nothing), the server refuses with `already_reviewed` unless the request says `replace`, and a stored file that can't be read is an error, never an empty answer. The same rule keeps saved contests and a paid unlock from being wiped.
 
-### Contests inside the app (server rules; `tests/rounds.test.js`, screens come later)
+### Contests inside the app (server rules; `tests/rounds.test.js`)
 - B1 A round opens only when its 1 Pi payment completes, once per payment. Prompt ≤80, details ≤300, whole-number prize (0 = for fun), one of six colors, closing 1 hour to 30 days ahead. Paid but saved late: it stays open at least one more hour.
 - B2 Signed in, one entry per account, editable until it closes (`already_entered` unless `replace`), never after. The host can't enter. Until it closes others, the host too, get only the count.
 - B3 Only the host picks, only after it closes, once. A hidden entry can't be picked.
@@ -75,8 +75,16 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - B8 `mine` counts only the four things to do (address, answer, pick, send). `results` needs no sign-in, 20 at a time: received, unconfirmed, picking, done.
 - B9 Signed-out lists may be kept a minute by the front server. The free store allows 2,000 lists and writes a month and locks for 30 days past that.
 
+### Poster screens (`tests/round-text.test.js`, `tests/posters_test.py`)
+- B10 The first screen shows open contests as posters, one at a time, soonest closing first, mine last; the one I just opened comes first. Words, sizes and order live in `core/round-text.js`. A late answer never moves the poster someone is looking at.
+- B11 Contests on other sites live at `#/elsewhere`; their list is read only when that place is opened.
+- B12 Opening: a draft survives reload, cancel and failure, and is cleared only when its contest is open. Paid and not saved yet: no pay button, also after reload.
+- B13 Writing: the poster fills the screen and the cursor is in it within 100 ms. Words are kept until sent (reload, failure, closed meanwhile). An earlier line is replaced only after saying so. Under a phone keyboard only the text box gives way; letters stop shrinking at 28.
+- B14 Text never leaves a poster and no button leaves it, at 390, 320 and 520 wide and down to 540 high, English, Korean and one long word.
+- Not built yet: `#/results` and `#/mine` say so.
+
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).
 
 ## 6. Layers
-`public/core/domain.js`, `public/core/rounds.js`, `public/core/payments.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `public/core/router.js` → `handlers.js`, `round-handlers.js` → `auth.js` (pure with deps, also run in the browser demo) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.
+`public/core/domain.js`, `public/core/rounds.js`, `public/core/round-text.js`, `public/core/payments.js` (pure) ← `public/app.js`, `public/rounds-app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `public/core/router.js` → `handlers.js`, `round-handlers.js` → `auth.js` (pure with deps, also run in the browser demo) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.

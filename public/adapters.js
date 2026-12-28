@@ -121,12 +121,32 @@ const DEMO_REVIEWS = {
   'reviews/sample-hack-day/made-up-2.json': { uid: 'made-up-2', stars: 4, paid: 'na', replied: 'yes', text: 'Clear rules and a fair timeline. Mentors were around on weekends.', at: Date.UTC(2026, 11, 14, 3) },
 };
 
+// Demo only: made-up contests by made-up people (sample_...). ?rounds=one keeps the first-day one, ?rounds=none starts empty.
+function demoRounds(now) {
+  const night = (days) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(21, 0, 0, 0); return days ? d.getTime() : Math.max(now + 3600000, d.setHours(23, 30)); };
+  const CART = 'I sell espresso from a blue cargo bike outside the station, weekdays from 6 to 10. It should be easy to shout across a street and short enough to paint on the side. Coffee puns are welcome.';
+  const all = [
+    ['late', 'Best excuse for being late', '', 3, '#C4EF4C', 0, 'sample_joon', ['My bed filed an appeal', 'The bus was early', 'I left on time, the time left me']],
+    ['cart', 'Name my coffee cart', CART, 5, '#84C5FF', 2, 'sample_mira', ['Second Cup', 'Wheelie Good Coffee', 'Slow Drip', 'Cart Blanche', 'Bean There', 'Stop & Sip']],
+    ['club', 'A slogan for our running club', '', 10, '#45DBA0', 5, 'sample_ana', ['Late but moving', 'Run now, brunch later']],
+    ['first', 'Your prize is a week late. What do you text the host?', '', 0, '#FF7352', 6, 'Duesoon', []],
+  ].filter(([id]) => ({ one: id === 'first', none: false }[params.get('rounds')] ?? true));
+  const rounds = {}, lines = {};
+  for (const [id, prompt, details, prize, color, days, host, texts] of all) {
+    const rid = `r-sample-${id}`;
+    rounds[`rounds/${rid}/round.json`] = { id: rid, uid: `made-up-host-${id}`, host, prompt, details, prize, color, closes: night(days), at: now - 86400000, txid: '' };
+    texts.forEach((text, i) => { lines[`rounds/${rid}/entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: `sample_${i}`, text, at: now - 3600000 * (i + 1), edited: now }; });
+  }
+  return { rounds, lines };
+}
+
 // Demo API runs the same server router in the browser, stored in localStorage.
-// ?fail=save makes saving fail, ?fail=reviews makes reading reviews fail, ?offline=1 makes the contests call fail, ?slow=ms adds latency.
+// ?fail=save makes saving fail, ?fail=reviews makes reading reviews fail, ?offline=1 makes the contests call fail, ?fail=entry makes sending a line fail, ?slow=ms adds latency.
 export function demoApi(contests) {
   const KEY = 'duesoon-demo-store';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-  const db = { ...DEMO_REVIEWS, ...load() };
+  const sample = demoRounds(Date.now());
+  const db = { ...DEMO_REVIEWS, ...sample.lines, ...load(), ...sample.rounds }; // closing times count from today, every time
   const persist = () => localStorage.setItem(KEY, JSON.stringify(db));
   const store = {
     async get(k) { return k in db ? structuredClone(db[k]) : null; },
@@ -149,9 +169,10 @@ export function demoApi(contests) {
   const slow = +(params.get('slow') || 250);
   async function call(method, path, body = {}, query = {}) {
     await wait(slow);
-    if (params.get('offline') === '1' && path === 'listings') throw Object.assign(new Error('offline'), { status: 0 });
+    if (params.get('offline') === '1' && ['listings', 'rounds'].includes(path)) throw Object.assign(new Error('offline'), { status: 0 });
     if (params.get('fail') === 'reviews' && method === 'GET' && ['past', 'reviews'].includes(path)) throw Object.assign(new Error('server_error'), { status: 500 });
     if (params.get('fail') === 'save' && method === 'PUT') throw Object.assign(new Error('server_error'), { status: 500 });
+    if ((params.get('fail') === 'entry' || window.__failEntry) && method === 'POST' && path === 'entries') throw Object.assign(new Error('server_error'), { status: 500 });
     // Tests flip these mid-flow: window.__failMe fails sign-in, window.__failReviewsSigned fails reading reviews once signed in.
     if (window.__failMe && path === 'me' && method === 'GET') throw Object.assign(new Error('server_error'), { status: 500 });
     if (window.__failReviewsSigned && token && method === 'GET' && path === 'reviews') throw Object.assign(new Error('server_error'), { status: 500 });

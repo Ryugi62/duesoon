@@ -14,7 +14,7 @@ SLOW = float(arg('--patience', '1'))
 fails, count = [], 0
 
 
-async def mk(b, q='', w=390, h=844, touch=True, theme='dark', hash=''):
+async def mk(b, q='', w=390, h=844, touch=True, theme='dark', hash='#/elsewhere'):
     c = await b.new_context(viewport={'width': w, 'height': h}, has_touch=touch, color_scheme=theme)
     p = await c.new_page(); p.errs = []; p.tag = f'{w} {theme}'
     p.set_default_timeout(7000 * SLOW)
@@ -34,7 +34,7 @@ async def save(p, *ids):
     await p.evaluate("""(ids) => { const {D} = __duesoon, k = 'duesoon-demo-store', db = JSON.parse(localStorage[k] || '{}'); const st = db['state/demo-kim_tae.json'] || {saved: {}, reminders: {}}; for (const i of ids) st.saved[i] = D.snapOf(DUESOON_DATA.contests.find(c => c.id === i)); db['state/demo-kim_tae.json'] = st; localStorage[k] = JSON.stringify(db); localStorage['duesoon-signed'] = '1'; }""", list(ids))
     await p.evaluate("location.hash = '#/saved'"); await p.reload(); await p.wait_for_selector('.swipe,.closed'); await p.wait_for_timeout(700)
 
-H = lambda p: p.evaluate("location.hash || '#/'")
+H = lambda p: p.evaluate("location.hash || '#/elsewhere'")
 T = lambda p, s='#app': p.inner_text(s)
 paid = lambda p: p.evaluate("Object.keys(window.__demoPayments || {}).length")
 
@@ -62,7 +62,7 @@ async def run(b, eng):
         n = await p.evaluate("Object.keys(JSON.parse(localStorage['duesoon-demo-store'])).filter(k => k.startsWith('listings/')).length")
         ck(await paid(p) == 1 and n == 1, f'1 double tap pay: {await paid(p)} payments, {n} listings')
         await p.click('text=View listing'); await p.wait_for_selector('.facts'); await p.click('[data-act=back]'); await p.wait_for_timeout(400)
-        ck(await H(p) == '#/' , f'back after View listing goes to Explore ({await H(p)})')
+        ck(await H(p) == '#/elsewhere' , f'back after View listing goes to Explore ({await H(p)})')
         await c.close()
         c, p = await mk(b); await sign(p); await p.locator('.row [data-act=save]').nth(3).click(); await p.wait_for_timeout(400); await p.click('[data-nav="1"]'); await p.wait_for_selector('[data-act=unlock]')
         await p.click('[data-act=unlock]'); await p.wait_for_timeout(150); await p.click('[data-act=unlock]'); await p.wait_for_timeout(3500)
@@ -153,7 +153,7 @@ async def run(b, eng):
             ck(await p.input_value('#find') == 'hack' and abs(await p.evaluate('scrollY') - y) < 3, f'9-1 back keeps search and place ({y} -> {await p.evaluate("scrollY")})')
             await p.fill('#find', 'zzzz'); await p.wait_for_selector('text=No past contests match'); await shot(p, 'past-nomatch'); await p.click('text=Clear search'); ck(await p.evaluate('document.activeElement.id') == 'find' and await p.locator('.row').count() > 5, '9-1 clear search')
             await p.click('[data-chip=grant]'); ck('No past grants yet' in await T(p), '9-1 no past grants'); await p.click('text=Clear filters'); ck(await H(p) == '#/reviews' and await p.locator('.row').count() > 5, '9-1 clear filters stays in Reviews')
-            await p.click('[data-chip=reviews]'); ck(await H(p) == '#/', '9-1 chip off'); ck(not p.errs, f'past errs {p.errs}')
+            await p.click('[data-chip=reviews]'); ck(await H(p) == '#/elsewhere', '9-1 chip off'); ck(not p.errs, f'past errs {p.errs}')
             await p.evaluate("location.hash = '#/c/' + DUESOON_DATA.contests.find(c => c.pi).id"); await p.click('text=Read reviews of past contests'); await p.wait_for_selector('#find'); ck(await H(p) == '#/reviews', '9-1 link from open contest'); await c.close()
         c, p = await mk(b, '&fail=reviews'); await p.click('[data-chip=reviews]'); await p.wait_for_selector("text=Couldn't load reviews"); t = (await p.locator('.sec').all_inner_texts()); ck([x.lower() for x in t] == ['closed'], f'9-1 failed: {t}'); await shot(p, 'past-failed'); await c.close()
         # past the first 60 rows
@@ -168,11 +168,11 @@ async def run(b, eng):
         ck(not any('Nothing saved' in s for s in seen) and await p.locator('.swipe').count() == 1, 'no Nothing saved flash on reload')
         await p.click('.av'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300); await p.evaluate("location.hash = '#/saved'"); await p.wait_for_timeout(300); await shot(p, 'saved-signed-out')
         ck('Nothing saved' not in await T(p) and 'Sign in to see saved contests' in await T(p), 'signed-out Saved asks to sign in'); await c.close()
-        c, p = await mk(b); await p.evaluate("location.hash = '#/about'"); await p.wait_for_timeout(200); await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips')
+        c, p = await mk(b); await p.evaluate("location.hash = '#/about'"); await p.wait_for_timeout(200); await p.evaluate("location.hash = '#/elsewhere'"); await p.wait_for_selector('.chips')
         await p.click('.top [data-act=signin]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await p.go_back(); await p.wait_for_timeout(400)
-        ck(await p.locator('.sheet').count() == 0 and await H(p) == '#/' and await p.locator('.chips').count() == 1, f'Back closes only the sheet ({await H(p)})'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'next Back leaves')
-        await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips'); await p.click('.top [data-act=signin]'); await p.wait_for_selector('.sheet.open'); await p.click('text=Not now'); await p.wait_for_timeout(400); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'closing a sheet leaves no extra step')
-        await p.evaluate("location.hash = '#/'"); await p.wait_for_selector('.chips'); await p.click('[data-nav="1"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('h1:has-text("Saved")'); await p.wait_for_timeout(400); ck(await H(p) == '#/saved', 'sign-in continues to Saved'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/', f'back from there ({await H(p)})')
+        ck(await p.locator('.sheet').count() == 0 and await H(p) == '#/elsewhere' and await p.locator('.chips').count() == 1, f'Back closes only the sheet ({await H(p)})'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'next Back leaves')
+        await p.evaluate("location.hash = '#/elsewhere'"); await p.wait_for_selector('.chips'); await p.click('.top [data-act=signin]'); await p.wait_for_selector('.sheet.open'); await p.click('text=Not now'); await p.wait_for_timeout(400); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/about', 'closing a sheet leaves no extra step')
+        await p.evaluate("location.hash = '#/elsewhere'"); await p.wait_for_selector('.chips'); await p.click('[data-nav="1"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('h1:has-text("Saved")'); await p.wait_for_timeout(400); ck(await H(p) == '#/saved', 'sign-in continues to Saved'); await p.go_back(); await p.wait_for_timeout(300); ck(await H(p) == '#/elsewhere', f'back from there ({await H(p)})')
         await p.evaluate("location.hash = '#/c/%'"); await p.wait_for_timeout(300); ck("isn't listed anymore" in await T(p) and not p.errs, f'broken link page {p.errs}'); await c.close()
         c, p = await mk(b, w=520, h=736, touch=False); await p.focus('.row .bm >> nth=1'); await p.keyboard.press('Enter'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(300)
         inside = []
@@ -205,7 +205,7 @@ async def run(b, eng):
             # ③ finishing the sign-in: no Sign in at top right, same height; back if it fails
             c, p = await mk(b, '&slow=1500', w=w, theme=theme)
             await p.evaluate("localStorage['duesoon-signed'] = '1'"); await p.reload(); await p.wait_for_selector('.top')
-            for hsh in ('#/', '#/saved'):
+            for hsh in ('#/elsewhere', '#/saved'):
                 await p.evaluate(f"location.hash = '{hsh}'"); await p.wait_for_timeout(150)
                 vis = await p.evaluate("(() => { const e = document.querySelector('.top [data-act=signin]'); return e ? getComputedStyle(e).visibility : 'none' })()")
                 ck(vis == 'hidden', f'{p.tag} ③ Sign in hidden while signing on {hsh} ({vis})')
@@ -268,7 +268,7 @@ async def run(b, eng):
             ck((await p.evaluate(MINE))['stars'] == 4, f'{p.tag} ⑦ second press replaces'); await c.close()
         # paid for a listing, server lost, reload: the payment is still told on Post and Explore
         KEEP = "() => { const t = setInterval(() => { const k = Object.keys(window.__demoPayments || {})[0], q = k && __demoPayments[k]; if (q && q.transaction) { localStorage.__keep = JSON.stringify({[k]: q}); __demoPayments[k] = undefined; clearInterval(t); } }, 5); }"
-        for start in ('#/post', '#/'):
+        for start in ('#/post', '#/elsewhere'):
             for back in (False, True):
                 c, p = await mk(b); await c.add_init_script("if (localStorage.__keep && localStorage.__up) window.__demoPayments = JSON.parse(localStorage.__keep)")
                 await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
@@ -302,7 +302,7 @@ async def run(b, eng):
             else: ck(shown == 1 and not any(x.endswith('true') for x in seen), f'paidearly {case}: told from the first paint, no pay button {seen}')
             ck(not p.errs, f'paidearly {case} errs {p.errs}')
             if case == 'signin-fails':
-                await shot(p, 'paid-signin-fails'); await p.evaluate("history.replaceState(null, '', '#/')"); await p.reload(); await p.wait_for_timeout(1200)
+                await shot(p, 'paid-signin-fails'); await p.evaluate("history.replaceState(null, '', '#/elsewhere')"); await p.reload(); await p.wait_for_timeout(1200)
                 t = await p.evaluate("document.querySelector('#toast.show')?.innerText || ''"); ck('We got your payment' in t, f'paidearly Explore, sign-in fails: {t!r}')
             await c.close()
 
@@ -318,7 +318,7 @@ async def run(b, eng):
                 c, p = await mk(b, w=w, theme=th); await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
                 if way == 'fail-in': await p.evaluate("localStorage.__fail = 1"); await c.add_init_script("if (localStorage.__fail) window.__failMe = 1")
                 if way != 'no-reload':
-                    await p.evaluate(f"history.replaceState(null, '', '{'#/' if way in ('explore', 'fail-in', 'sign-out', 'draft') else '#/post'}')"); await p.reload(); await p.wait_for_selector('.top'); await p.wait_for_timeout(1300)
+                    await p.evaluate(f"history.replaceState(null, '', '{'#/elsewhere' if way in ('explore', 'fail-in', 'sign-out', 'draft') else '#/post'}')"); await p.reload(); await p.wait_for_selector('.top'); await p.wait_for_timeout(1300)
                 if way == 'explore': await p.click('[data-nav="2"]'); await locked(p, way)
                 if way in ('back-link', 'no-reload'): await p.click('text=Back to Explore'); await p.wait_for_timeout(300); await p.click('[data-nav="2"]'); await locked(p, way)
                 if way == 'tab-again': await p.click('[data-nav="2"]'); await p.click('[data-nav="2"]'); await locked(p, way)
@@ -346,11 +346,11 @@ async def run(b, eng):
         # Pi Browser, sign-in never answers (15 s): Post and Explore both tell the money
         c = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, user_agent='Mozilla/5.0 PiBrowser')
         await c.add_init_script("window.Pi = { init() {}, authenticate: () => new Promise(() => {}), createPayment() {} }; localStorage['duesoon-signed'] = 'u1'; localStorage['duesoon-paid'] = JSON.stringify([{ id: 'x', txid: '7f3aaaaac91e', type: 'listing', uid: 'u1', at: Date.now() }])")
-        for h in ('#/', '#/post'):
+        for h in ('#/elsewhere', '#/post'):
             p = await c.new_page(); p.tag = '390 dark'; p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e))); await p.goto(f'{BASE}?theme=dark{h}')
-            try: await p.wait_for_selector('#toast.show >> text=We got your payment' if h == '#/' else '.ctr >> text=We got your payment', timeout=18000); await p.wait_for_timeout(0 if h == '#/' else 15500); ck(True, '')
+            try: await p.wait_for_selector('#toast.show >> text=We got your payment' if h == '#/elsewhere' else '.ctr >> text=We got your payment', timeout=18000); await p.wait_for_timeout(0 if h == '#/elsewhere' else 15500); ck(True, '')
             except Exception: ck(False, f'paidslow {h}: money told')
-            await shot(p, 'paidslow-' + ('explore' if h == '#/' else 'post'))
+            await shot(p, 'paidslow-' + ('explore' if h == '#/elsewhere' else 'post'))
             if h == '#/post': ck(await p.locator('text=We got your payment').count() == 1 and not await p.locator('[data-act=pay]').count(), 'paidslow post keeps it')
             ck(not p.errs, f'paidslow errs {p.errs}'); await p.close()
         await c.close()

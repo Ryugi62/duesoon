@@ -1,6 +1,7 @@
 // Duesoon app: state and rendering. Rules live in core/domain.js, outside world in adapters.js.
 import * as D from './core/domain.js';
 import { createPayments } from './core/payments.js';
+import { createRounds } from './rounds-app.js';
 import { DEMO, DEMO_CONTEST, realPi, demoPi, httpApi, demoApi } from './adapters.js';
 
 const DATA = window.DUESOON_DATA || { built: null, contests: [] };
@@ -54,14 +55,13 @@ const findContest = (id) => allContests().find((c) => c.id === id) || S.state.sa
 
 // ---------- small UI parts ----------
 const logo = (size = 22) => `<span class="logo" aria-hidden="true">${icon('lg', size)}</span>`;
-function topBar() {
-  const right = S.user
+const account = () => (S.user
     ? `<a class="avb" href="#/about" aria-label="Account and about"><span class="av">${esc(D.initials(S.user.username))}</span></a>`
-    : `<button class="lnk" data-act="signin">Sign in</button>`;
-  return `<header class="top">${logo()}<b>Duesoon</b><div class="sp"></div>${right}</header>`;
-}
+    : `<button class="lnk" data-act="signin">Sign in</button>`);
+// The second place: contests on other sites. Back leads to the contests inside the app.
+const topBar = () => `<header class="top"><a class="ic44" href="#/" aria-label="Back to Duesoon contests">${icon('bk')}</a><b>Contests elsewhere</b><div class="sp"></div>${account()}</header>`;
 function nav(i) {
-  const items = [['cmp', 'Explore', '#/'], ['bm', 'Saved', '#/saved'], ['plus', 'Post', '#/post']];
+  const items = [['cmp', 'Explore', '#/elsewhere'], ['bm', 'Saved', '#/saved'], ['plus', 'Post', '#/post']];
   return `<nav class="nav" aria-label="Main">${items.map(([ic, t, h], k) => `<a href="${h}" data-nav="${k}" ${k === i ? 'aria-current="page"' : ''}>${icon(ic)}${t}</a>`).join('')}</nav>`;
 }
 const isSaved = (id) => !!S.state.saved[id];
@@ -93,7 +93,7 @@ function explore() {
   const f = S.filter;
   let h = topBar();
   if (S.incomplete) h += `<div class="ban" role="status"><span>A payment from earlier wasn't finished.</span><button class="lnk" data-act="finish">Finish now</button></div>`;
-  if (S.offline) h += `<div class="ban" role="status"><span>Offline. Showing list from ${agoText()}.</span><button class="lnk" data-act="retry">Retry</button></div>`;
+  if (S.offline) h += `<div class="ban" role="status"><span>Offline. Showing list from ${agoText(Math.max(S.listings.at || 0, Date.parse(DATA.built) || 0))}.</span><button class="lnk" data-act="retry">Retry</button></div>`;
   h += chipsHtml(false);
   const secs = D.buildSections(allContests(), now(), f, tz());
   if (!DATA.contests.length && !S.listings.items.length) {
@@ -152,8 +152,7 @@ async function loadPast() {
 }
 const freshPast = () => { if (!S.past.loading && now() - S.past.at > 60000) loadPast(); };
 
-function agoText() {
-  const at = Math.max(S.listings.at || 0, Date.parse(DATA.built) || 0);
+function agoText(at) {
   const m = Math.max(1, Math.round((now() - at) / 60000));
   if (m < 60) return `${m}m ago`;
   const h = Math.round(m / 60);
@@ -163,7 +162,7 @@ function agoText() {
 function detail(id) {
   const c = findContest(id);
   if (!c && id.startsWith('h-') && !S.past.at && !S.past.error) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><p class="p note" style="margin-top:16px" role="status">Loading contest…</p>`;
-  if (!c) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>This contest isn't listed anymore</h2><p>It was removed, or the link is wrong.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>`;
+  if (!c) return `<header class="top"><button class="lnk" data-act="back">‹ Back</button></header><div class="ctr"><h2>This contest isn't listed anymore</h2><p>It was removed, or the link is wrong.</p><a class="btn ghost inl" href="#/elsewhere">Explore contests</a></div>`;
   const n = D.daysLeft(c, now(), tz());
   const dl = D.deadlineText(c, tz());
   const prize = D.prizeText(c);
@@ -205,7 +204,7 @@ function saved() {
   if (S.signing) return h + `<p class="p note" style="margin-top:12px" role="status">Loading saved contests…</p>` + nav(1);
   if (!S.user) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">${SIGNIN_TITLES.saved}</h2><p>Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn ghost inl" data-act="signin-saved">Sign in</button></div>` + nav(1);
   const items = Object.values(S.state.saved);
-  if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest, then turn on its reminder here.</p><a class="btn ghost inl" href="#/">Explore contests</a></div>` + nav(1);
+  if (!items.length) return h + `<div class="ctr" style="padding-top:120px"><span style="color:var(--mut)">${icon('bm', 40)}</span><h2 style="margin-top:12px">Nothing saved yet</h2><p>Tap the bookmark on any contest, then turn on its reminder here.</p><a class="btn ghost inl" href="#/elsewhere">Explore contests</a></div>` + nav(1);
   const open = items.filter((c) => !D.isClosed(c, now())).sort(D.bySoonest);
   const closed = items.filter((c) => D.isClosed(c, now())).sort(D.byLatest);
   const on = D.remindersOn(S.state, now(), tz());
@@ -259,7 +258,7 @@ function postPage() {
   const top = topBar();
   if (p?.view === 'confirming') return top + `<div class="ctr"><div class="spin" role="progressbar" aria-label="Confirming"></div><h2>Confirming your payment</h2><p>This takes a few seconds. Keep this screen open.</p></div>` + nav(2);
   if (p?.view === 'done') return top + `<div class="ctr">${icon('lg', 48)}<h2 style="margin-top:12px">Your contest is live</h2><p>Paid ${D.PRICE_LISTING} Pi. People who filter by ${p.listing.kind === 'grant' ? 'Grants' : p.listing.kind === 'hackathon' ? 'Hackathons' : 'deadline'} will see it now.</p><button class="btn" style="margin-bottom:10px" data-act="view-listing">View listing</button><div class="note">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
-  if (p?.view === 'queued') return top + `<div class="ctr"><h2>We got your payment</h2><p>Your listing will appear within 10 minutes.</p><a class="btn ghost" href="#/">Back to Explore</a><div class="note" style="margin-top:10px">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
+  if (p?.view === 'queued') return top + `<div class="ctr"><h2>We got your payment</h2><p>Your listing will appear within 10 minutes.</p><a class="btn ghost" href="#/elsewhere">Back to Explore</a><div class="note" style="margin-top:10px">Receipt: tx ${esc(D.shortTx(p.txid))}</div></div>` + nav(2);
   if (p?.view === 'cancelled' || p?.view === 'failed') return top + `<div class="ctr"><h2>${p.view === 'cancelled' ? 'Payment cancelled' : "Payment didn't go through"}</h2><p>Nothing was charged. Your details are still here.</p><button class="btn" data-act="pay-retry">Try again</button></div>` + nav(2);
   const d = S.draft;
   return top + `<div class="p" style="padding:16px 16px 12px"><h1>Post a contest</h1><p class="note" style="margin-top:4px">Shows in the list right away, marked Listed by host.</p></div>
@@ -337,7 +336,7 @@ ${S.user ? `<p>Signed in as <b style="color:var(--tx)">${esc(S.user.username)}</
 <h2>Payments</h2>
 <p>Hosts pay ${D.PRICE_LISTING} Pi to list a contest. Unlimited reminders cost ${D.PRICE_REMINDERS} Pi once. Payments go through the Pi wallet. We never see your wallet keys.</p>
 <h2 id="privacy">Privacy</h2>
-<ul><li>We keep your Pi username and user id, your saved contests, reminder settings and reviews.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Saved data lives in our app storage. To delete it, remove your saved contests or write to us through the Pi app listing.</li></ul>
+<ul><li>We keep your Pi username and user id, your saved contests, reminder settings and reviews, and the contests you open, the lines you write and the reports you send.</li><li>A contest and its lines show the Pi username of the person who wrote them. Lines stay sealed until the contest closes.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Saved data lives in our app storage. To delete it, remove your saved contests or write to us through the Pi app listing.</li></ul>
 <p><a class="lnk" href="/privacy.html">Full privacy policy</a> · <a class="lnk" href="/terms.html">Terms</a></p>
 <p style="margin-top:24px">This app works on the Pi Network.<br>Pi is a trademark of PI Community Company.</p>
 </div>`;
@@ -353,27 +352,34 @@ function parseRoute() {
     try { id = decodeURIComponent(id); } catch { /* broken link: shows the not-listed page */ }
     return { name: m[1] === 'c' ? 'detail' : 'review', id };
   }
-  return { name: { '/': 'explore', '/reviews': 'reviews', '/saved': 'saved', '/post': 'post', '/about': 'about' }[h] || 'explore' };
+  const p = /^\/(r|write)\/(.+)$/.exec(h);
+  if (p) { let id = p[2]; try { id = decodeURIComponent(id); } catch { /* not listed */ } return { name: p[1] === 'r' ? 'round' : 'write', id, poster: true }; }
+  const poster = { '/': 'home', '/new': 'new', '/new/details': 'newdetails', '/results': 'results', '/mine': 'mine' }[h];
+  if (poster) return { name: poster, poster: true };
+  return { name: { '/elsewhere': 'explore', '/reviews': 'reviews', '/saved': 'saved', '/post': 'post', '/about': 'about' }[h] || 'home', poster: !['/elsewhere', '/reviews', '/saved', '/post', '/about'].includes(h) };
 }
-let io = null;
+let io = null, listingsAsked = false;
 function render() {
   const r = parseRoute();
   const key = r.name + (r.id || '');
   if (current && current !== key) S.scroll[current] = scrollY;
   const chipsWas = $app.querySelector('.chips');
   if (chipsWas) S.chipX = chipsWas.scrollLeft;
-  const html = r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
-  $app.className = 'app' + (['detail', 'review'].includes(r.name) ? ' has-bar' : '');
+  rounds.left(r.name);
+  const html = r.poster ? rounds.page(r) : r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
+  $app.className = r.poster ? 'app pg' : 'app' + (['detail', 'review'].includes(r.name) ? ' has-bar' : '');
   $app.innerHTML = html;
+  if (!r.poster && !listingsAsked) { listingsAsked = true; loadListings(); } // the free store counts every read
   const chips = $app.querySelector('.chips');
   if (chips) chips.scrollLeft = S.chipX;
   syncPost(); syncReview();
   if (r.name === 'reviews' || r.name === 'saved' || r.id?.startsWith('h-')) freshPast();
   if (r.name === 'explore' || r.name === 'reviews') watchFeed(S.scroll[key] || 0);
-  if (r.id && !S.reviews[r.id] && !S.signing && findContest(r.id)) loadReviews(r.id);
+  if (r.id && !r.poster && !S.reviews[r.id] && !S.signing && findContest(r.id)) loadReviews(r.id);
   const restore = current !== key ? (S.scroll[key] || 0) : scrollY;
   current = key;
   scrollTo(0, restore);
+  rounds.drawn(r);
   document.title = r.name === 'detail' && findContest(r.id) ? `${findContest(r.id).name} · Duesoon` : 'Duesoon — never miss a deadline';
 }
 function watchFeed(want = 0) {
@@ -421,7 +427,15 @@ function go(hash) {
 function swap(hash, then) {
   history.replaceState({ i: at }, '', hash); stamp(); moved(); then?.();
 }
-function back() { if (at > 0) history.back(); else swap('#/'); }
+// A new entry drawn in the same tap, so a phone lets us open the keyboard.
+function push(hash) {
+  if (leaving || sheetEntry) return go(hash);
+  at++; history.pushState({ i: at }, '', hash); stamp(); moved();
+}
+function back(then) {
+  if (leaving) { queued = () => back(then); return; }
+  if (at > 0) { afterMove = then || null; history.back(); } else swap(parseRoute().poster || parseRoute().name === 'about' ? '#/' : '#/elsewhere', then);
+}
 let lastNarrow = innerWidth < 360;
 addEventListener('resize', () => { const n = innerWidth < 360; if (n !== lastNarrow) { lastNarrow = n; rerenderKeepFocus(); } });
 
@@ -452,7 +466,7 @@ function toast(text, action, ms) {
   el.innerHTML = `<span>${esc(text)}</span>${action ? `<button class="lnk" id="toast-act">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('#toast-act').onclick = () => { hideToast(); action.run(); };
   // Sit just above whatever is fixed at the bottom (tab bar, action bar, or both).
-  const tops = [...document.querySelectorAll('.nav,.bar')].map((x) => x.getBoundingClientRect().top);
+  const tops = [...document.querySelectorAll('.nav,.bar,.hfoot,.npb')].map((x) => x.getBoundingClientRect().top);
   el.style.bottom = `${(tops.length ? innerHeight - Math.min(...tops) : 0) + 12}px`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastT);
@@ -481,7 +495,7 @@ function openSheet(inner) {
   dimEl.onclick = () => { pendingAfter = null; closeSheet(); };
   requestAnimationFrame(() => { dimEl.classList.add('open'); sheetEl.classList.add('open'); sheetEl.querySelector('.btn')?.focus({ preventScroll: true }); });
   let y0 = null, dy = 0;
-  sheetEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a')) return; y0 = e.clientY; dy = 0; sheetEl.style.transition = 'none'; sheetEl.setPointerCapture(e.pointerId); });
+  sheetEl.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a,input,.scrolls')) return; y0 = e.clientY; dy = 0; sheetEl.style.transition = 'none'; sheetEl.setPointerCapture(e.pointerId); });
   sheetEl.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); sheetEl.style.transform = `translate(-50%, ${dy}px)`; });
   const end = () => { if (y0 == null) return; y0 = null; sheetEl.style.transition = ''; sheetEl.style.transform = ''; if (dy > 80) closeSheet(); };
   sheetEl.addEventListener('pointerup', end); sheetEl.addEventListener('pointercancel', end);
@@ -502,7 +516,7 @@ addEventListener('keydown', (e) => {
   if (!sheetEl) return;
   if (e.key === 'Escape') { pendingAfter = null; closeSheet(); }
   if (e.key === 'Tab') { // stay inside the sheet
-    const all = [...sheetEl.querySelectorAll('button,a')], k = all.indexOf(document.activeElement);
+    const all = [...sheetEl.querySelectorAll('button,a,input')], k = all.indexOf(document.activeElement);
     e.preventDefault();
     all[(k + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
   }
@@ -510,10 +524,11 @@ addEventListener('keydown', (e) => {
 
 // The page footer sits under hundreds of rows, so the sheets carry the same link.
 const SHEET_ABOUT = '<a class="not" href="#/about" data-act="sheet-about">About · Privacy</a>';
-const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to post a contest', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account' };
+const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to post a contest', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account', entry: 'Sign in to submit your line', open: 'Sign in to open a contest', report: 'Sign in to report this' };
+const SIGNIN_NOTES = { entry: 'One line per Pi account. Browsing never needs sign-in.', open: 'Your contest carries your Pi username. Browsing never needs sign-in.', report: 'One report per Pi account. Browsing never needs sign-in.' };
 function requireSignIn(reason, after) {
   if (S.user) return after();
-  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>${SHEET_ABOUT}`);
+  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">${SIGNIN_NOTES[reason] || 'Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.'}</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>${SHEET_ABOUT}`);
   pendingAfter = after;
 }
 let pendingAfter = null;
@@ -541,15 +556,17 @@ async function signIn() {
     if (S.review && !S.review.dirty) S.review = null;
     if (flow.adopt(S.incomplete, S.user.uid)) S.incomplete = null; // sent, but this device forgot it: resume finishes it
     rerenderKeepFocus(); // forms draw from state, so nothing typed is lost
-    const after = pendingAfter; pendingAfter = null;
+    rounds.signedIn();
+    const after = pendingAfter, was = sheetEl; pendingAfter = null;
     after?.(); // may move to another screen, which takes the sheet with it
-    closeSheet(true);
+    if (sheetEl === was) closeSheet(true); // not a sheet it just opened
     remindNow();
     flow.resume(S.user.uid, onPaid);
   } catch (e) {
     const paid = S.signing && paidEarlier(payer()); // money news comes before a failed sign-in
     if (S.signing) { S.signing = false; markSigning(); if (['saved', 'review'].includes(parseRoute().name)) rerenderKeepFocus(); }
     if (btn) { btn.textContent = 'Sign in with Pi'; btn.removeAttribute('aria-disabled'); }
+    if (!paid && flow.waiting('contest', payer())) { rounds.paid.queued({ uid: payer() }); return; }
     if (paid) { if (parseRoute().name !== 'post') toast(LISTING_PAID, null, MONEY_MS); return; }
     if (e.message === 'timeout' || e.message === 'no_sdk') { pendingAfter = null; outsideSheet(); return; }
     toast(e.code === 'pi_not_configured' ? 'Sign-in is not set up yet. Try again soon.' : "Couldn't sign in. Try again.");
@@ -559,6 +576,7 @@ function signOut() {
   S.user = null; S.pay = null; S.state = { saved: {}, reminders: {}, unlimited: false }; api.setToken('');
   localStorage.removeItem(LS.signed);
   S.reviews = {}; S.past.at = 0; S.past.loading = false; S.past.summaries = null; S.unsaved = {};
+  rounds.signedOut();
   go('#/');
 }
 function remindNow() {
@@ -637,11 +655,13 @@ const showPay = (view) => { S.pay = view; if (parseRoute().name === 'post') rend
 // From the moment the Pi is sent: also used for payments finished on a later visit.
 const onPaid = {
   confirming(p) {
+    if (p.type === 'contest') return rounds.paid.confirming(p);
     if (p.type !== 'listing') return;
     S.draft = { title: '', url: '', deadline: '', kind: '', prize: '' }; S.touched = {}; // the details travel with the payment
     showPay({ view: 'confirming', id: p.id });
   },
   queued(p) {
+    if (p.type === 'contest') return rounds.paid.queued(p);
     if (p.uid !== payer()) return; // signed out meanwhile
     if (p.type === 'listing') {
       showPay(null); // payView tells it from the box
@@ -653,6 +673,7 @@ const onPaid = {
   },
   done(r, p) {
     if (S.incomplete?.identifier === p.id) S.incomplete = null;
+    if (p.type === 'contest') return rounds.paid.done(r, p);
     const mine = p.uid === payer();
     if (p.type === 'reminders') {
       if (!mine) return;
@@ -702,6 +723,7 @@ async function finishIncomplete() {
     const r = await api.complete(p.identifier, p.transaction?.txid);
     S.incomplete = null;
     if (r.type === 'reminders') S.state = { ...S.state, unlimited: true };
+    if (r.type === 'contest') { rounds.paid.done(r, { uid: S.user?.uid }); return; }
     toast(r.type === 'listing' ? 'Your listing is live.' : 'Payment finished.');
     loadListings();
     render();
@@ -769,7 +791,7 @@ document.addEventListener('click', (e) => {
   if (t.dataset.nav) {
     const k = +t.dataset.nav;
     if (!S.user && (k === 1 || k === 2)) { e.preventDefault(); requireSignIn(k === 1 ? 'saved' : 'post', () => go(k === 1 ? '#/saved' : '#/post')); return; }
-    if (k === 0 && parseRoute().name === 'reviews') { e.preventDefault(); S.q = ''; S.scroll.explore = 0; swap('#/'); return; }
+    if (k === 0 && parseRoute().name === 'reviews') { e.preventDefault(); S.q = ''; S.scroll.explore = 0; swap('#/elsewhere'); return; }
     if (k === 2 && S.pay?.view === 'done') { S.pay = null; if (parseRoute().name === 'post') render(); }
     return;
   }
@@ -784,7 +806,7 @@ document.addEventListener('click', (e) => {
     if (!to) S.q = '';
     S.chipX = t.parentElement.scrollLeft;
     S.scroll[to ? 'reviews' : 'explore'] = 0;
-    if (to !== past) swap(to ? '#/reviews' : '#/'); else render();
+    if (to !== past) swap(to ? '#/reviews' : '#/elsewhere'); else render();
     scrollTo(0, 0);
     showChip(k);
     return;
@@ -820,7 +842,7 @@ document.addEventListener('click', (e) => {
     case 'unlock': unlockReminders(); break;
     case 'finish': finishIncomplete(); break;
     case 'signout': signOut(); break;
-    default: break;
+    default: rounds.act(act, t); break;
   }
 });
 // Rows must open on tap, but not when a button inside was tapped (handled above with stopPropagation-like guard).
@@ -906,10 +928,14 @@ async function loadListings(manual) {
     if (manual) toast('Still offline');
   }
 }
+const rounds = createRounds({
+  S, DEMO, api, pi, flow, esc, icon, logo, account, payer, now, $app, toast, openSheet, closeSheet, requireSignIn, outsideSheet, push, swap, back, onPaid, ago: agoText,
+  route: parseRoute, redraw: rerenderKeepFocus,
+});
 S.signing = !!localStorage.getItem(LS.signed) && pi.canSignIn();
 markSigning();
 render();
 api.config().then((c) => { S.config = { ...S.config, ...c }; }).catch(() => {});
-loadListings();
+rounds.load();
 if (S.signing) signIn();
 window.__duesoon = { S, D, ...(DEMO ? { api } : {}) };

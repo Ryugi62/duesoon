@@ -28,7 +28,7 @@ async def page_for(browser, w, h, theme, q='', extra=()):
     pg = await ctx.new_page()
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = f'{BASE}?demo=1&theme={theme}{q}'
+    url = f'{BASE}?demo=1&theme={theme}{q}#/elsewhere'
     await pg.goto(url)
     await pg.evaluate('localStorage.clear()')
     await pg.goto(url)
@@ -80,7 +80,7 @@ async def designer_fixes(browser, eng, w, h, theme):
     check(await pg.inner_text('#toast') == 'Closes today, too late for a reminder' and await pg.locator('.sheet').count() == 0, f'{tag}: too-late toast, no sheet')
     check(await pg.get_attribute('.bar [data-act=remind]', 'aria-pressed') == 'false', f'{tag}: bell stays off')
     await shot(pg, '18-today-detail', eng, w, theme)
-    await pg.goto(base + '#/'); await pg.wait_for_selector('.chips'); await sign_in(pg)
+    await pg.goto(base + '#/elsewhere'); await pg.wait_for_selector('.chips'); await sign_in(pg)
     # today-1 saved without a reminder, today-2 with one set earlier, plus two that can still ring
     ids = await pg.evaluate("() => { const {S, D} = window.__duesoon; const now = Date.now(); const l = window.DUESOON_DATA.contests; const ring = l.filter(c => D.canRemind(c, now)).slice(0, 4); const st = {saved: {}, reminders: {}, unlimited: false}; for (const c of [...l.filter(c => c.id.startsWith('today-')), ...ring]) st.saved[c.id] = D.snapOf(c); st.reminders['today-2'] = 1; st.reminders[ring[0].id] = 1; st.reminders[ring[1].id] = 1; const db = JSON.parse(localStorage.getItem('duesoon-demo-store') || '{}'); db['state/demo-kim_tae.json'] = st; localStorage.setItem('duesoon-demo-store', JSON.stringify(db)); return ring.map(c => c.id); }")
     await pg.goto(base + '#/saved'); await pg.reload(); await pg.wait_for_selector('.av'); await pg.wait_for_selector('.swipe')
@@ -215,7 +215,7 @@ async def screens(browser, eng, w, h, theme):
     await pg.click('text=View listing')
     await pg.wait_for_selector('h1')
     check('Open Source Grants' in await pg.inner_text('h1'), f'{tag}: A10 listing opens')
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/')
+    await pg.goto(f'{BASE}?demo=1&theme={theme}#/elsewhere')
     await pg.wait_for_selector('.chips')
     await pg.click('[data-chip=grant]')
     await pg.wait_for_selector('.tag', timeout=5000)
