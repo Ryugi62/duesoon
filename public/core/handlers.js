@@ -1,18 +1,10 @@
 // Server use cases. Pure apart from injected deps: { pi, store, contests, now }.
 import * as D from './domain.js';
+import * as R from './rounds.js';
+import { checkReviewer, openRound } from './round-handlers.js';
+import { HttpError, me, maybeMe } from './auth.js';
 
-export class HttpError extends Error {
-  constructor(status, code, message) { super(message || code); this.status = status; this.code = code; }
-}
-
-const PRICES = { listing: D.PRICE_LISTING, reminders: D.PRICE_REMINDERS };
-
-async function me(deps, token) {
-  if (!token) throw new HttpError(401, 'signin_required');
-  const u = await deps.pi.me(token).catch(() => null);
-  if (!u || !u.uid) throw new HttpError(401, 'signin_required');
-  return u;
-}
+const PRICES = { listing: D.PRICE_LISTING, reminders: D.PRICE_REMINDERS, contest: R.PRICE_ROUND };
 
 function cleanState(input, prev) {
   const saved = {};
@@ -59,8 +51,7 @@ async function findContest(deps, id) {
 }
 
 export async function getReviews(deps, cid, token) {
-  let uid = null;
-  if (token) uid = (await deps.pi.me(token).catch(() => null))?.uid || null;
+  const uid = await maybeMe(deps, token);
   const all = (await deps.store.list(`reviews/${cid}/`)).filter(Boolean).sort((a, b) => b.at - a.at);
   // mineKnown: false = signed in, but we could not tell who this is. That is not the same as "no review of yours".
   return { mineKnown: !token || !!uid, reviews: all.map(({ uid: u, username, ...r }) => ({ ...r, mine: !!uid && u === uid })) };
@@ -68,7 +59,7 @@ export async function getReviews(deps, cid, token) {
 
 // Every contest's review numbers in one answer, plus host listings that already closed (the open list leaves them out).
 export async function getPast(deps, token) {
-  const uid = token ? (await deps.pi.me(token).catch(() => null))?.uid || null : null;
+  const uid = await maybeMe(deps, token);
   const [entries, listings] = await Promise.all([deps.store.entries('reviews/'), deps.store.list('listings/')]);
   const by = {};
   for (const [key, r] of entries) if (r) (by[key.split('/')[1]] ||= []).push(r);
@@ -82,13 +73,17 @@ export async function getPast(deps, token) {
 
 export async function postReview(deps, token, body) {
   const u = await me(deps, token);
-  const c = await findContest(deps, body?.contestId);
-  if (!c) throw new HttpError(404, 'no_contest');
-  if (!D.canReview(c, deps.now())) throw new HttpError(409, 'still_open');
+  const id = body?.contestId;
+  if (R.isRoundId(id)) await checkReviewer(deps, u, id);
+  else {
+    const c = await findContest(deps, id);
+    if (!c) throw new HttpError(404, 'no_contest');
+    if (!D.canReview(c, deps.now())) throw new HttpError(409, 'still_open');
+  }
   const r = { stars: body.stars, paid: body.paid, replied: body.replied, text: (body.text || '').trim() };
   const v = D.validateReview(r);
   if (!v.ok) throw new HttpError(400, 'invalid', JSON.stringify(v.errors));
-  const key = `reviews/${c.id}/${u.uid}.json`; // one file per account = one review each
+  const key = `reviews/${id}/${u.uid}.json`; // one file per account = one review each
   const prev = await deps.store.get(key);
   // Replace an earlier review only when the writer was told about it. The same review again is a retry after a lost answer.
   if (prev && body.replace !== true && Object.keys(r).some((k) => r[k] !== prev[k])) throw new HttpError(409, 'already_reviewed');
@@ -96,10 +91,15 @@ export async function postReview(deps, token, body) {
   return { ok: true };
 }
 
+// now = null: already paid, so a deadline that passed meanwhile must not block it.
 function checkMetadata(meta, now) {
-  if (!meta || !PRICES[meta.type]) throw new HttpError(400, 'bad_metadata');
+  if (!meta || !Object.hasOwn(PRICES, meta.type)) throw new HttpError(400, 'bad_metadata');
+  if (meta.type === 'contest') {
+    const v = R.validateRound(meta.draft, now);
+    if (!v.ok) throw new HttpError(400, 'bad_contest', JSON.stringify(v.errors));
+  }
   if (meta.type === 'listing') {
-    const v = D.validatePost(meta.draft || {}, now);
+    const v = D.validatePost(meta.draft || {}, now ?? 0);
     if (!v.ok) throw new HttpError(400, 'bad_listing', JSON.stringify(v.errors));
   }
 }
@@ -122,10 +122,11 @@ export async function completePayment(deps, token, paymentId, txid) {
   if (p.user_uid !== u.uid) throw new HttpError(403, 'not_your_payment');
   const tx = txid || p.transaction?.txid;
   if (!tx) throw new HttpError(409, 'no_transaction');
-  checkMetadata(p.metadata, 0); // already paid: a deadline that passed meanwhile must not block it
+  checkMetadata(p.metadata, null);
   if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
   if (!p.status?.developer_completed) await deps.pi.complete(paymentId, tx);
   try {
+    if (p.metadata.type === 'contest') return { ok: true, type: 'contest', round: await openRound(deps, u, paymentId, p.metadata.draft, tx), txid: tx };
     if (p.metadata.type === 'listing') {
       const id = `h-${paymentId}`.slice(0, 82);
       const listing = { ...D.listingFromDraft(p.metadata.draft, id), txid: tx, at: deps.now() };

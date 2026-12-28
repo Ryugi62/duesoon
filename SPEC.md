@@ -12,6 +12,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - No private ledger field (note, why, gate, …) in the bundle: only id, name, kind, due, prize, url, source label.
 
 ## 2. Non-goals
+- The app never holds a prize. The host sends it from their own wallet; the app only keeps who said what.
 - No app-to-user payments (no app wallet seed). Only user-to-app (1 Pi listing, 1 Pi unlimited reminders).
 - No push notifications outside the app in v1; reminders show when the app opens.
 - No two-column desktop layout (PiNet gives us 520 px).
@@ -28,6 +29,11 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 | reminder | days before deadline to remind (1 or 3) | `state.reminders[id]` |
 | free reminders | 3, unlimited after paying 1 Pi | `FREE_REMINDERS`, `state.unlimited` |
 | listing | contest posted by a host after payment | `host: true` |
+| round | a contest opened, entered, picked and finished inside the app (the screens just say contest) | `Round`, `core/rounds.js`, id `r-<payment id>` |
+| entry | one line, up to 140 characters, one per account per round | `entries[uid]` |
+| pick | the entry the host chose, once | `pick` |
+| stage | open, picking, empty, address, sending, sent, notyet, received, done (no prize), hidden. Outsiders get `unconfirmed` for the four in the middle | `stageOf`, `publicStage` |
+| received | the winner said the prize arrived; nobody else can make it so | `received` |
 | review | stars 1–5, paid yes/no/na, replied yes/no/na, text ≤500 | `Review` |
 
 ## 4. Acceptance (Given/When/Then)
@@ -58,8 +64,19 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - A24 Paid and not saved yet is kept in one place, the box on the device, and Post draws from it: Post tab, Back, Back to Explore, reload, signing out and in, and a sign-in that fails or never answers all still show We got your payment. `start` in payments.js is the only place a payment begins, and it refuses the same thing (listing or reminders) while one is waiting. A sent payment only the wallet remembers goes into the same box. The server refuses a second reminders unlock. Another person on the device is not told and not locked.
 - A23 An earlier review is never replaced without the writer knowing: the form asks each time whose review it knows about (closing the sign-in sheet while signing in changes nothing), the server refuses with `already_reviewed` unless the request says `replace`, and a stored file that can't be read is an error, never an empty answer. The same rule keeps saved contests and a paid unlock from being wiped.
 
+### Contests inside the app (server rules; `tests/rounds.test.js`, screens come later)
+- B1 A round opens only when its 1 Pi payment completes, once per payment. Prompt ≤80, details ≤300, whole-number prize (0 = for fun), one of six colors, closing 1 hour to 30 days ahead. Paid but saved late: it stays open at least one more hour.
+- B2 Signed in, one entry per account, editable until it closes (`already_entered` unless `replace`), never after. The host can't enter. Until it closes others, the host too, get only the count.
+- B3 Only the host picks, only after it closes, once. A hidden entry can't be picked.
+- B4 Only the winner shares an address (host and winner see it), only the host marks sent, only the winner says received, with or without the host's mark. Received can't be undone. No prize: none of these steps.
+- B5 Only people who entered review a round, after it closes, one each.
+- B6 Reporting hides it for the reporter at once and for everyone after three accounts. No reports on your own things or on sealed entries. A picked entry, and a round with a pick, stay until we look: accounts in `DUESOON_ADMINS` can hide or bring back.
+- B7 Who you are comes from Pi, never from the request. There is no call that edits or deletes a round or someone else's entry.
+- B8 `mine` counts only the four things to do (address, answer, pick, send). `results` needs no sign-in, 20 at a time: received, unconfirmed, picking, done.
+- B9 Signed-out lists may be kept a minute by the front server. The free store allows 2,000 lists and writes a month and locks for 30 days past that.
+
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).
 
 ## 6. Layers
-`public/core/domain.js`, `public/core/payments.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `lib/handlers.js` (pure with deps) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.
+`public/core/domain.js`, `public/core/rounds.js`, `public/core/payments.js` (pure) ← `public/app.js` (state, render) ← `public/adapters.js` (Pi SDK real/fake, API http/local) ; server `public/core/router.js` → `handlers.js`, `round-handlers.js` → `auth.js` (pure with deps, also run in the browser demo) ← `api/*` (Vercel) ← `lib/store.js`, `lib/pi.js`.

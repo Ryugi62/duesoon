@@ -34,6 +34,12 @@ export function realPi() {
       const Pi = await sdk(sandbox);
       return timeout(Pi.authenticate(['username', 'payments'], onIncomplete), 15000);
     },
+    // Asked for only when a winner chooses to tell the host where to send the prize.
+    async walletAddress(sandbox, onIncomplete) {
+      const Pi = await sdk(sandbox);
+      const r = await timeout(Pi.authenticate(['username', 'payments', 'wallet_address'], onIncomplete), 60000);
+      return { accessToken: r.accessToken, address: r.user.wallet_address || '' };
+    },
     async createPayment(sandbox, data, cb) { (await sdk(sandbox)).createPayment(data, cb); },
     openUrl(url) {
       if (window.Pi && window.Pi.openUrlInSystemBrowser && inPiBrowser) window.Pi.openUrlInSystemBrowser(url).catch(() => window.open(url, '_blank', 'noopener'));
@@ -53,6 +59,7 @@ export function demoPi() {
       if (params.get('incomplete') === '1') onIncomplete({ identifier: 'demo-old', transaction: { txid: 'demo0000old0000tx' } });
       return { accessToken: 'demo:' + username, user: { uid: 'demo-' + username, username } };
     },
+    async walletAddress() { await wait(350); const u = params.get('user') || 'kim_tae'; return { accessToken: 'demo:' + u, address: 'GDEMO'.padEnd(56, 'A') }; },
     async createPayment(_s, data, cb) {
       const id = `demo-${Date.now().toString(36)}-${++n}`;
       window.__demoPayments ||= {};
@@ -76,23 +83,35 @@ async function asJson(r) {
   if (!r.ok && r.status !== 202) throw Object.assign(new Error(j.error || 'http_' + r.status), { status: r.status, code: j.error });
   return { status: r.status, ...j };
 }
+// Every call the screens can make. get(path, query) and send(method, path, body) decide where it goes.
+const endpoints = (get, send) => ({
+  config: () => get('config'),
+  listings: () => get('listings'),
+  me: () => get('me'),
+  putState: (state, seq) => send('PUT', 'me', { state, seq, tz: new Date().getTimezoneOffset() }),
+  past: () => get('past'),
+  reviews: (c) => get('reviews', { c }),
+  postReview: (b) => send('POST', 'reviews', b),
+  approve: (paymentId) => send('POST', 'payments/approve', { paymentId }),
+  complete: (paymentId, txid) => send('POST', 'payments/complete', { paymentId, txid }),
+  // Contests inside the app (core/rounds.js)
+  rounds: () => get('rounds'),
+  round: (id) => get('round', { id }),
+  results: (from = 0) => get('results', { from }),
+  mine: () => get('mine'),
+  submitEntry: (roundId, text, replace = false) => send('POST', 'entries', { roundId, text, replace }),
+  pickWinner: (roundId, entryId) => send('POST', 'pick', { roundId, entryId }),
+  shareWallet: (roundId, address) => send('POST', 'wallet', { roundId, address }),
+  markSent: (roundId) => send('POST', 'sent', { roundId }),
+  answerReceived: (roundId, answer) => send('POST', 'received', { roundId, answer }), // 'yes' | 'no'
+  report: (roundId, entryId, why) => send('POST', 'reports', { roundId, entryId, why }), // entryId null = the contest itself
+});
 export function httpApi() {
   let token = '';
   const h = () => ({ 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) });
-  const get = (p) => fetch('/api/' + p, { headers: h(), cache: 'no-store' }).then(asJson);
+  const get = (p, q) => fetch('/api/' + p + (q ? '?' + new URLSearchParams(q) : ''), { headers: h(), cache: 'no-store' }).then(asJson);
   const send = (m, p, b) => fetch('/api/' + p, { method: m, headers: h(), body: JSON.stringify(b) }).then(asJson);
-  return {
-    setToken(t) { token = t; },
-    config: () => get('config'),
-    listings: () => get('listings'),
-    me: () => get('me'),
-    putState: (state, seq) => send('PUT', 'me', { state, seq, tz: new Date().getTimezoneOffset() }),
-    past: () => get('past'),
-    reviews: (c) => get('reviews?c=' + encodeURIComponent(c)),
-    postReview: (b) => send('POST', 'reviews', b),
-    approve: (paymentId) => send('POST', 'payments/approve', { paymentId }),
-    complete: (paymentId, txid) => send('POST', 'payments/complete', { paymentId, txid }),
-  };
+  return { setToken(t) { token = t; }, ...endpoints(get, send) };
 }
 
 // Demo only: a made-up contest with made-up reviews. Never on the real list, never on a real contest.
@@ -112,6 +131,7 @@ export function demoApi(contests) {
   const store = {
     async get(k) { return k in db ? structuredClone(db[k]) : null; },
     async put(k, v) { db[k] = structuredClone(v); persist(); },
+    async create(k, v) { if (k in db) return false; await this.put(k, v); return true; },
     async entries(prefix) { return Object.keys(db).filter((k) => k.startsWith(prefix)).map((k) => [k, structuredClone(db[k])]); },
     async list(prefix) { return (await this.entries(prefix)).map(([, v]) => v); },
   };
@@ -139,16 +159,5 @@ export function demoApi(contests) {
     if (status >= 400) throw Object.assign(new Error(json.error), { status, code: json.error });
     return { status, ...json };
   }
-  return {
-    setToken(t) { token = t; },
-    config: () => call('GET', 'config'),
-    listings: () => call('GET', 'listings'),
-    me: () => call('GET', 'me'),
-    putState: (state, seq) => call('PUT', 'me', { state, seq, tz: new Date().getTimezoneOffset() }),
-    past: () => call('GET', 'past'),
-    reviews: (c) => call('GET', 'reviews', {}, { c }),
-    postReview: (b) => call('POST', 'reviews', b),
-    approve: (paymentId) => call('POST', 'payments/approve', { paymentId }),
-    complete: (paymentId, txid) => call('POST', 'payments/complete', { paymentId, txid }),
-  };
+  return { setToken(t) { token = t; }, ...endpoints((p, q) => call('GET', p, {}, q), (m, p, b) => call(m, p, b)) };
 }

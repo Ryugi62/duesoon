@@ -65,7 +65,7 @@ export function createPayments({ create, approve, complete, box, wait, now }) {
   // A payment the wallet reports as unfinished. If its Pi is sent, keep it like our own.
   function adopt(payment, uid) {
     const id = payment?.identifier, txid = payment?.transaction?.txid, type = payment?.metadata?.type;
-    if (!txid || !['listing', 'reminders'].includes(type)) return false;
+    if (!txid || !['listing', 'reminders', 'contest'].includes(type)) return false;
     if (!box.read().some((x) => x.id === id)) box.write([...box.read(), { id, txid, type, uid, at: now() }]);
     return true;
   }

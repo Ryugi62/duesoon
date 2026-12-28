@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { route } from '../public/core/router.js';
+import { route, sharable } from '../public/core/router.js';
 import { memoryStore, blobStore } from '../lib/store.js';
 
 const NOW = Date.UTC(2026, 11, 26, 0, 0);
@@ -188,4 +188,9 @@ test('A23 reviews say when they could not tell which one is mine', async () => {
   d.pi.me = async () => { throw new Error('pi down'); };
   const [s, r] = await call(d, 'GET', 'reviews', 'alice', {}, { c: 'old' });
   assert.equal(s, 200); assert.equal(r.reviews.length, 1); assert.equal(r.mineKnown, false);
+});
+
+test('B9 only signed-out lists may be kept by the front server', () => {
+  for (const p of ['listings', 'past', 'rounds', 'results']) { assert.equal(sharable('GET', p, ''), true); assert.equal(sharable('GET', p, 'tok'), false); assert.equal(sharable('POST', p, ''), false); }
+  for (const p of ['me', 'mine', 'round', 'reviews', 'config']) assert.equal(sharable('GET', p, ''), false, p);
 });
