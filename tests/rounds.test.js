@@ -227,6 +227,23 @@ test('B24 a review here keeps only what its writer can know: the prize from its 
   assert.deepEqual(await kept('leo'), ['yes', 'na'], 'the winner'); assert.deepEqual(await kept('ana'), ['na', 'na'], 'someone else');
 });
 
+test('B27 the contest itself says whether I reviewed it, only to someone who entered, with one read and no extra list', async () => {
+  const { d, id } = await picked(), rv = { contestId: id, stars: 4, paid: 'yes', text: '' };
+  assert.equal((await d.see(id, 'leo')).reviewed, false);
+  assert.equal((await d.post('reviews', 'leo', rv))[0], 200);
+  assert.equal((await d.see(id, 'leo')).reviewed, true);
+  assert.equal((await d.see(id, 'ana')).reviewed, false, 'someone else wrote it');
+  for (const who of ['', 'mira', 'joon']) assert.ok(!('reviewed' in await d.see(id, who)), `not for ${who || 'signed out'}`);
+  const { entries, get } = d.store, lists = [];
+  d.store.entries = function (p) { lists.push(p); return entries.call(this, p); };
+  await d.see(id, 'leo'); assert.deepEqual(lists, [`rounds/${id}/`]);
+  d.store.get = async (k) => { if (k.startsWith('reviews/')) throw new Error('down'); return get.call(d.store, k); };
+  const r = await d.see(id, 'leo'); assert.equal(r.id, id, 'the contest still opens'); assert.ok(!('reviewed' in r), 'unknown is not "no"');
+});
+test('B27 while a contest is open nobody is told about reviews', async () => {
+  const d = rig(), id = await d.open(); await d.enter(id, 'leo', 'Cart Blanche');
+  assert.ok(!('reviewed' in await d.see(id, 'leo')));
+});
 test('B5 only people who entered review it, after it closes, one each', async () => {
   const d = rig(), id = await d.open(); await d.enter(id, 'leo', 'A');
   const rv = { contestId: id, stars: 5, paid: 'yes', replied: 'yes', text: '' };

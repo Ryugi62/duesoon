@@ -34,8 +34,11 @@ export function createRounds(x) {
   const slim = ({ entries, wallet, ...r }) => r; // what stays on the device
   const keepList = () => { write(LS.rounds, { at: rd.at, items: rd.items.map(slim) }); if (S.user) write(LS.mine, { uid: S.user.uid, items: rd.mine.items.map(slim) }); };
   const find = (id) => rd.one[id]?.round || [rd.items, rd.mine.items, rd.results.items].map((l) => l.find((r) => r.id === id)).find(Boolean) || null;
+  // Only a contest asked for by itself says whether I reviewed it. Other answers leave that as it was.
+  const keepReviewed = (r) => { const was = find(r.id)?.reviewed; return r.reviewed === undefined && was !== undefined ? { ...r, reviewed: was } : r; };
   // One fresh answer updates every place that shows this contest.
-  function upsert(r) {
+  function upsert(fresh) {
+    const r = keepReviewed(fresh);
     const put = (l) => l.map((o) => (o.id === r.id ? r : o));
     rd.items = r.stage !== 'open' || rd.items.some((o) => o.id === r.id) ? put(rd.items) : [...rd.items, r];
     rd.mine.items = !r.role || rd.mine.items.some((o) => o.id === r.id) ? put(rd.mine.items) : [r, ...rd.mine.items];
@@ -121,7 +124,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
   function under(r) {
     const all = r.entries, rest = (all || []).filter((e) => e.id !== r.picked?.entryId), n = r.count - (r.picked && !r.picked.hidden ? 1 : 0), id = esc(r.id);
     const words = r.picked ? 'Other entries' : 'Entries';
-    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}${T.reviewsShown(r, now()) ? `<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) && !S.reviews[id]?.list?.some((v) => v.mine) ? 'Write one' : 'Read'} ›</span></a>` : ''}</div>`;
+    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}${T.reviewsShown(r, now()) ? `<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) && !r.reviewed && !S.reviews[id]?.list?.some((v) => v.mine) ? 'Write one' : 'Read'} ›</span></a>` : ''}</div>`;
   }
   // The step between host and winner. While there is one, it takes the place of the rows under the poster.
   const askOf = (r) => (!r.picked || !r.prize ? null : r.role === 'host' ? T.hostAsk(r, now()) : r.role === 'winner' ? T.winnerAsk(r, now()) : null);
@@ -547,7 +550,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
       rd.order = !rd.fresh && !(el?.scrollTop > 0) ? rd.order.slice(0, 1) : rd.order;
       const blank = !rd.fresh && !rd.items.length && !rd.front;
       Object.assign(rd, { at: now(), items: r.rounds || [], fresh: true, error: false });
-      if (r.mine) rd.mine = { items: r.mine.items, fresh: true, error: false };
+      if (r.mine) rd.mine = { items: r.mine.items.map(keepReviewed), fresh: true, error: false };
       for (const v of [...rd.items, ...rd.mine.items]) { const o = rd.one[v.id]; if (o?.round) o.round = { ...o.round, ...v }; }
       if (blank) rd.front = T.frontRound(rd.mine.items)?.id || null; // nothing was on screen yet
       keepList();
@@ -848,6 +851,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   const pages = { home, results, mine, round: (id) => one(id), all: allPage, write: writePage, new: newPage, newdetails: detailsPage };
   return {
     page: (route) => pages[route.name](route.id), strip, drawn, load, paid, asContest, absent, entered, pending, askRole,
+    reviewed(id) { const r = find(id); if (r) upsert({ ...r, reviewed: true }); },
     act(name, t) { acts[name]?.(t); },
     left(name) {
       if (name === 'home' && rd.was && !rd.was.startsWith('home')) { // opened again: the prize I wait for goes first now

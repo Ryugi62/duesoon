@@ -84,7 +84,15 @@ async def reviews(b, eng):
                 c, p = await mk(b, contest('r-t', **kw), '#/r/r-t', w, h, theme); m = await menu_of(p); ck(m[:2] == ['All entries', 'Reviews'] and not await p.locator('.und').count(), f'{who} mid-prize keeps both {m}'); await done(c, p, who)
     # once mine is posted, the contest page no longer asks for one (B27)
     c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='received'), '#/r/r-t'); ck('Write one' in await T(p, '.und'), 'asks before'); await p.click('.und >> text=Reviews'); await p.click('text=Write a review'); await p.wait_for_selector('[data-star]')
-    await p.click('[data-star="5"]'); await p.click('[data-v=yes]'); await p.click('#postrv'); await p.wait_for_selector('text=Edit your review'); await p.click('[data-act=back]'); await p.wait_for_selector('.und'); ck('Write one' not in await T(p, '.und') and 'Read' in await T(p, '.und'), 'no longer asks after'); await done(c, p, 'reviewed')
+    await p.click('[data-star="5"]'); await p.click('[data-v=yes]'); await p.click('#postrv'); await p.wait_for_selector('text=Edit your review'); await p.click('[data-act=back]'); await p.wait_for_selector('.und'); ck('Write one' not in await T(p, '.und') and 'Read' in await T(p, '.und'), 'no longer asks after')
+    # the app opened anew, never going to the reviews page: by link, and from Results.
+    for path in ('#/r/r-t', '#/results'):
+        await p.goto(f'{BASE}?demo=1&slow=30&anew={path[4]}{path}'); await signed(p) # another address loads the app from nothing; same tab: a new one would be seeded again
+        ck(await kept(p) is not None, 'my review is still there')
+        if path == '#/results': await p.click('text=Cart Blanche')
+        await p.wait_for_selector('.und'); await p.wait_for_timeout(700); t = await T(p, '.und'); ck('Write one' not in t and 'Read' in t, f'opened anew {path} {t}')
+    await done(c, p, 'reviewed')
+    c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='received'), '#/r/r-t'); await p.reload(); await signed(p); await p.wait_for_selector('.und'); await p.wait_for_timeout(700); ck('Write one' in await T(p, '.und'), 'not reviewed: still asks when opened anew'); await done(c, p, 'not reviewed')
     # signed out on the form's own address: signing in shows what the winner is asked before anything is saved
     c, p = await mk(b, contest('r-t', lines=MINE, pick=0, stage='received'), '#/review/r-t', user=False); await p.click('[data-star="5"]'); await p.click('#postrv'); await signin(p); await p.wait_for_selector('text=Did your prize come on time?'); await p.wait_for_timeout(300); ck(await kept(p) is None, 'nothing saved yet'); ck(await T(p, '#rvbar') == 'Still needed: prize', await T(p, '#rvbar'))
     await p.click('[data-v=yes]'); await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Review posted'); ck((await kept(p))['paid'] == 'yes', 'then saved'); await done(c, p, 'signed out winner')

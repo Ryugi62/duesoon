@@ -791,6 +791,7 @@ async function postReview() {
   try {
     await api.postReview({ contestId: f.id, stars: f.stars, paid: f.paid, replied: f.replied, text: f.text, replace: f.had });
     delete S.reviews[f.id];
+    if (isRoundId(f.id)) rounds.reviewed(f.id);
     if (S.past.summaries) S.past.summaries[f.id] = { ...S.past.summaries[f.id], mine: f.stars };
     S.past.at = 0;
     if (S.review !== f) { toast('Review posted'); return; } // already went somewhere else

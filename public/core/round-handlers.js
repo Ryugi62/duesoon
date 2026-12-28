@@ -42,7 +42,12 @@ export async function listResults(deps, token, from) {
 export async function getRound(deps, token, id) {
   const [uid, f] = await Promise.all([maybeMe(deps, token), one(deps, id)]);
   if (!R.roleOf(f, uid)) refuseHidden(f);
-  return { mineKnown: !token || !!uid, round: R.viewOf(f, uid, deps.now(), true) };
+  const round = R.viewOf(f, uid, deps.now(), true);
+  // One file read, not a list. If it fails the contest still opens, without saying either way.
+  if (uid && f.entries[uid] && R.isOver(f, deps.now())) {
+    try { round.reviewed = !!(await deps.store.get(`reviews/${id}/${uid}.json`)); } catch { /* unknown */ }
+  }
+  return { mineKnown: !token || !!uid, round };
 }
 function mineOf(deps, all, uid) {
   const items = all.filter((f) => R.roleOf(f, uid)).map((f) => R.viewOf(f, uid, deps.now())).sort((a, b) => b.closes - a.closes);
