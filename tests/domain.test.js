@@ -143,3 +143,8 @@ test('same-day contests keep their order after Undo', () => {
   const a = { id: '1', name: 'A', due: '2027-01-01' }, b = { id: '2', name: 'B', due: '2027-01-01' };
   assert.deepEqual([b, a].sort(D.bySoonest), [a, b]);
 });
+
+test('B24 the bar names the one prize of a contest held here', () => {
+  assert.equal(D.reviewBarText({ replied: 'na' }, false, 'prize'), 'Still needed: stars, prize');
+  assert.equal(D.reviewBarText({ paid: 'na', replied: 'na' }, false, 'prize'), 'Still needed: stars');
+});

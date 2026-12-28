@@ -119,10 +119,12 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
   function under(r) {
     const all = r.entries, rest = (all || []).filter((e) => e.id !== r.picked?.entryId), n = r.count - (r.picked && !r.picked.hidden ? 1 : 0), id = esc(r.id);
     const words = r.picked ? 'Other entries' : 'Entries';
-    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) ? 'Write one' : 'Read'} ›</span></a></div>`;
+    return `<div class="und">${n > 0 ? `<a href="#/r/${id}/all"><b>${words}</b><span>${n.toLocaleString('en-US')} ›</span></a><p aria-hidden="true">${rest.filter((e) => !e.hidden).slice(0, 2).map((e) => `<span>${esc(e.text)}</span>`).join('')}</p>` : ''}${T.reviewsShown(r, now()) ? `<a href="#/r/${id}/reviews"><b>Reviews</b><span>${entered(r.id) ? 'Write one' : 'Read'} ›</span></a>` : ''}</div>`;
   }
+  // The step between host and winner. While there is one, it takes the place of the rows under the poster.
+  const askOf = (r) => (!r.picked || !r.prize ? null : r.role === 'host' ? T.hostAsk(r, now()) : r.role === 'winner' ? T.winnerAsk(r, now()) : null);
   function result(r) {
-    const host = r.role === 'host', winner = r.role === 'winner', party = r.prize > 0 && (host || winner), a = party ? (host ? T.hostAsk(r, now()) : T.winnerAsk(r, now())) : null;
+    const host = r.role === 'host', winner = r.role === 'winner', a = askOf(r);
     const who = r.picked.username ? esc(r.picked.username) : 'The winner';
     const by = winner ? 'Your line won' : !r.prize ? who : host ? `${who} won` : `${who}, picked by ${esc(r.host || 'the host')}`;
     const right = !r.prize ? '' : `<span class="nw">${a ? `Picked from ${r.count.toLocaleString('en-US')}` : esc(tie(T.closedText(r, now())))}</span>`;
@@ -141,7 +143,7 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const whole = r.stage === 'hidden';
     if (whole && r.role !== 'host') return topBar() + `<div class="solo last">${dashed('Hidden after reports', 'This contest isn’t shown to anyone now.', '<a class="btn inv" href="#/">See what’s open</a>')}</div>`;
     const it = whole ? r : r.mine, busy = isBusy(r, 'appeal');
-    return topBar(whole ? 'My contest' : 'My entry') + `<div class="solo ${whole ? 'last' : ''}"><section class="po dash hid"><div class="sm"><span>${whole ? esc(tie(T.prizeShort(r.prize))) : esc(r.prompt)}</span><span class="nw">Hidden</span></div>${won(whole ? r.prompt : r.mine.text, 58, 'dimq')}<div class="sp"></div><div class="ask">Only you can see this</div><p class="note">${T.whyText(it.why)} ${whole ? 'A hidden contest takes no lines.' : 'A hidden entry can’t win.'}</p><button class="btn ghost" data-act="r-appeal" data-id="${esc(r.id)}" aria-disabled="${!!it.asked || busy}">${busy ? BUSY.appeal : it.asked ? 'We’ll take another look' : 'Ask for a review'}</button></section></div>${whole ? '' : under(r)}`;
+    return topBar(whole ? 'My contest' : 'My entry') + `<div class="solo ${whole ? 'last' : ''}"><section class="po dash hid"><div class="sm"><span>${whole ? esc(tie(T.prizeShort(r.prize))) : esc(r.prompt)}</span><span class="nw">Hidden</span></div>${won(whole ? r.prompt : r.mine.text, 58, 'dimq')}<div class="sp"></div><div class="ask">Only you can see this</div><p class="note">${T.whyText(it.why)} ${whole ? 'A hidden contest takes no lines.' : 'A hidden entry can’t win.'}</p><button class="btn ghost" data-act="r-appeal" data-id="${esc(r.id)}" aria-disabled="${!!it.asked || busy}">${busy ? BUSY.appeal : it.asked ? 'We’ll take another look' : 'Ask us to check again'}</button></section></div>${whole ? '' : under(r)}`;
   }
 
   // ---------- picking ----------
@@ -183,12 +185,12 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
   }
 
   // ---------- Results ----------
-  const GROUPS = [['received', 'Prize received'], ['unconfirmed', 'Not received yet'], ['picking', 'Being picked'], ['done', 'For fun']];
+  const GROUPS = [['received', 'Prize received'], ['unconfirmed', 'Not received yet'], ['picking', 'Not picked yet'], ['done', 'For fun']];
   const hd = (t, n = '') => `<h2 class="hd"><span>${t}</span><span>${n}</span></h2>`;
   const mr = (r, title, sub) => { const [z, u] = T.tileText(r.prize); return `<a class="mr${kr(title + sub)}" href="#/r/${esc(r.id)}"><span class="tl" style="background:${esc(r.color)};${z.length > 4 ? 'font-size:14px' : ''}" aria-hidden="true">${z}<small>${u}</small></span><span class="mid"><span class="t">${esc(title)}</span><span class="s">${esc(sub)}</span></span></a>`; };
   function resultCard(r) {
     const s = R.publicStage(r.stage);
-    if (s === 'picking') return mr(r, r.prompt, `${tie(T.closedText(r, now()))} · ${T.entriesText(r.count)}`);
+    if (s === 'picking') return mr(r, r.prompt, tie(T.unpickedText(r, now())));
     if (s === 'done') return mr(r, r.picked?.text || 'Hidden after reports', `Picked ${tie(T.dayText(r.picked.at))} · ${r.prompt}`);
     return `<a class="po rs" href="#/r/${esc(r.id)}" style="background:${esc(r.color)}"><div class="sm two2"><span>${esc(r.prompt)}</span></div>${won(r.picked?.text, 44, 'lst')}<div class="sm ln">${esc(r.picked?.username || 'A Pi account')}</div>${stamp(r, true)}</a>`;
   }
@@ -251,6 +253,8 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     const r = R.isRoundId(id) ? find(id) : null;
     return r && { id, name: r.prompt, kind: 'contest', due: new Date(r.closes + 9 * 3600000).toISOString().slice(0, 16), timeKnown: true, prizeUsd: 0, src: r.host || 'the host', url: '', round: r };
   }
+  // Ask again who this person is to the contest. False when we could not tell.
+  const askRole = async (id) => { await load1(id, true); return !pending(id) && !rd.one[id]?.error; };
   const absent = (id) => (rd.one[id]?.missing ? '<div class="ctr"><h2>This contest isn’t listed anymore</h2><p>It was removed, or the link is wrong.</p><a class="btn ghost inl" href="#/">See what’s open</a></div>' : rd.one[id]?.error ? '<div class="ctr"><h2>Couldn’t load this contest</h2><button class="btn ghost inl" style="margin-top:20px" data-act="r-reload">Retry</button></div>' : '<p class="p note" style="margin-top:16px" role="status">Loading contest…</p>');
 
   function newPage() {
@@ -707,8 +711,8 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
   }
   // On a result: the parts that have no room on the poster.
   function menu(id) {
-    const r = find(id), pickedOther = r.picked?.text && r.role !== 'winner', eid = esc(r.picked?.entryId), g = (act, t, more = '') => `<button class="btn ghost" style="margin-top:8px" data-act="${act}" data-id="${esc(id)}" ${more}>${t}</button>`;
-    x.openSheet(`<h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><div style="height:8px"></div>${r.count > 0 ? g('r-all', 'All entries') : ''}${g('r-reviews', 'Reviews')}${r.details ? g('r-details', 'Details') : ''}${g('r-share', 'Share this contest')}${pickedOther ? g('r-report', 'Report the picked entry', `data-e="${eid}"`) : ''}${r.role === 'host' ? '' : g('r-report', 'Report this contest')}<button class="not" data-act="close-sheet">Close</button>`).classList.add('tall', 'roll');
+    const r = find(id), rows = !askOf(r), pickedOther = r.picked?.text && r.role !== 'winner', eid = esc(r.picked?.entryId), g = (act, t, more = '') => `<button class="btn ghost" style="margin-top:8px" data-act="${act}" data-id="${esc(id)}" ${more}>${t}</button>`;
+    x.openSheet(`<h2 class="c2${kr(r.prompt)}">${esc(r.prompt)}</h2><div style="height:8px"></div>${rows ? '' : (r.count > 0 ? g('r-all', 'All entries') : '') + g('r-reviews', 'Reviews')}${r.details ? g('r-details', 'Details') : ''}${g('r-share', 'Share this contest')}${pickedOther ? g('r-report', 'Report the picked entry', `data-e="${eid}"`) : ''}${r.role === 'host' ? '' : g('r-report', 'Report this contest')}<button class="not" data-act="close-sheet">Close</button>`).classList.add('tall', 'roll');
   }
   function whole(po) { // a line cut with …: all of it
     const q = po.querySelector('.won.cut');
@@ -835,7 +839,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
 
   const pages = { home, results, mine, round: (id) => one(id), all: allPage, write: writePage, new: newPage, newdetails: detailsPage };
   return {
-    page: (route) => pages[route.name](route.id), strip, drawn, load, paid, asContest, absent, entered, pending,
+    page: (route) => pages[route.name](route.id), strip, drawn, load, paid, asContest, absent, entered, pending, askRole,
     act(name, t) { acts[name]?.(t); },
     left(name) {
       if (name === 'home' && rd.was && !rd.was.startsWith('home')) { // opened again: the prize I wait for goes first now

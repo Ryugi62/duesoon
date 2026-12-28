@@ -67,6 +67,8 @@ export function roleOf(f, uid) {
   if (f.pick?.uid === uid) return 'winner';
   return f.entries[uid] ? 'entrant' : null;
 }
+// Only the winner of a prize can say whether it came.
+export const asksPrize = (role, prize) => role === 'winner' && prize > 0;
 // Where it stands, as the host and the winner see it.
 export function stageOf(f, now) {
   if (isHidden(f, WHOLE)) return 'hidden';

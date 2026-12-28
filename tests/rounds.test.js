@@ -217,6 +217,16 @@ test('B4 the winner can finish it even if the host forgot to mark it sent', asyn
   const v = await d.see(id); assert.equal(v.stage, 'received'); assert.equal(v.sentAt, null);
 });
 
+test('B24 a review here keeps only what its writer can know: the prize from its winner, never replies', async () => {
+  const d = rig(), id = await d.open({ prize: 5 }); await d.enter(id, 'leo', 'A'); await d.enter(id, 'ana', 'B');
+  d.t = T0 + 8 * DAY;
+  const rv = { contestId: id, stars: 4, paid: 'yes', replied: 'no', text: '' }, kept = async (who) => { const r = (await d.call('GET', 'reviews', who, {}, { c: id }))[1].reviews.find((x) => x.mine); return [r.paid, r.replied]; };
+  for (const who of ['leo', 'ana']) { assert.equal((await d.post('reviews', who, rv))[0], 200); assert.deepEqual(await kept(who), ['na', 'na'], who); }
+  await d.post('pick', 'mira', { roundId: id, entryId: (await d.see(id, 'mira')).entries.find((e) => e.text === 'A').id });
+  for (const who of ['leo', 'ana']) assert.equal((await d.post('reviews', who, { ...rv, replace: true }))[0], 200);
+  assert.deepEqual(await kept('leo'), ['yes', 'na'], 'the winner'); assert.deepEqual(await kept('ana'), ['na', 'na'], 'someone else');
+});
+
 test('B5 only people who entered review it, after it closes, one each', async () => {
   const d = rig(), id = await d.open(); await d.enter(id, 'leo', 'A');
   const rv = { contestId: id, stars: 5, paid: 'yes', replied: 'yes', text: '' };

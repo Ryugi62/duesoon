@@ -1,7 +1,7 @@
 // Duesoon app: state and rendering. Rules live in core/domain.js, outside world in adapters.js.
 import * as D from './core/domain.js';
 import { createPayments } from './core/payments.js';
-import { isRoundId } from './core/rounds.js';
+import { isRoundId, asksPrize } from './core/rounds.js';
 import { OUTSIDE } from './core/switches.js';
 import { createRounds } from './rounds-app.js';
 import { DEMO, DEMO_CONTEST, realPi, demoPi, httpApi, demoApi } from './adapters.js';
@@ -258,20 +258,31 @@ function reviewPage(id) {
     if (r.error || !r.mineKnown) return top + `<div style="margin-top:16px"><span class="note">Couldn't load your review.</span> <button class="lnk" data-act="reload-reviews" data-id="${esc(id)}">Retry</button></div></div>`;
     S.review = initReview(id);
   }
-  const f = S.review;
+  const f = S.review, here = !!c.round, prizeQ = here ? 'Did your prize come on time?' : 'Were prizes paid on time?';
+  settleReview(f);
   const seg = (name, label, opts) => `<div class="seg" role="radiogroup" aria-label="${label}">${opts.map(([v, t]) => `<button role="radio" data-seg="${name}" data-v="${v}" aria-pressed="${f[name] === v}" aria-checked="${f[name] === v}">${t}</button>`).join('')}</div>`;
-  const paid = c.round && !c.round.prize ? '' : `<div class="fld" data-k="paid"><span class="lb">Were prizes paid on time?</span>${seg('paid', 'Were prizes paid on time?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't win"]])}</div>`; // no prize, nothing to ask
+  const paid = here && !asksPrize(c.round.role, c.round.prize) ? '' : `<div class="fld" data-k="paid"><span class="lb">${prizeQ}</span>${seg('paid', prizeQ, [['yes', 'Yes'], ['no', 'No'], ...(here ? [] : [['na', "Didn't win"]])])}</div>`;
+  const replied = here ? '' : `<div class="fld" data-k="replied"><span class="lb">Did organizers reply to questions?</span>${seg('replied', 'Did organizers reply to questions?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't ask"]])}</div>`;
   return top + `<div data-k="stars"><div class="starrow" role="radiogroup" aria-label="Stars">${[1, 2, 3, 4, 5].map((k) => `<button class="${k <= f.stars ? 'on' : ''}" data-star="${k}" role="radio" aria-checked="${k === f.stars}" aria-label="${k} star${k > 1 ? 's' : ''}">★</button>`).join('')}</div></div></div>
 ${paid}
-<div class="fld" data-k="replied"><span class="lb">Did organizers reply to questions?</span>${seg('replied', 'Did organizers reply to questions?', [['yes', 'Yes'], ['no', 'No'], ['na', "Didn't ask"]])}</div>
-<div class="fld"><label for="rt">Anything others should know? (optional)</label><textarea id="rt" class="in" maxlength="${D.REVIEW_MAX}" placeholder="Judging, rules, timing…">${esc(f.text)}</textarea><p class="note" id="rc" style="text-align:right;margin-top:4px">${f.text.length} / ${D.REVIEW_MAX}</p></div>
+${replied}
+<div class="fld"><label for="rt">Anything others should know? (optional)</label><textarea id="rt" class="in" maxlength="${D.REVIEW_MAX}" placeholder="${here ? 'What was it like to enter?' : 'Judging, rules, timing…'}">${esc(f.text)}</textarea><p class="note" id="rc" style="text-align:right;margin-top:4px">${f.text.length} / ${D.REVIEW_MAX}</p></div>
 <div style="height:120px"></div>
 <div class="bar" style="flex-direction:column"><button class="btn" id="postrv" data-act="post-review"></button><p class="note" id="rvbar" style="text-align:center" aria-live="polite"></p></div>`;
 }
 function initReview(id) {
-  const mine = S.reviews[id]?.list?.find((x) => x.mine), fun = findContest(id)?.round?.prize === 0;
+  const mine = S.reviews[id]?.list?.find((x) => x.mine);
   // knownFor: whose earlier review this form already knows about. had: there is one, so posting replaces it.
-  return { id, knownFor: S.user?.uid, had: !!mine, stars: mine?.stars || 0, paid: mine?.paid || (fun ? 'na' : ''), replied: mine?.replied || '', text: mine?.text || '' };
+  return { id, knownFor: S.user?.uid, had: !!mine, stars: mine?.stars || 0, paid: mine?.paid || '', replied: mine?.replied || '', text: mine?.text || '' };
+}
+// A contest held here asks about the prize only of its winner, and never about replies. What is not asked is na;
+// someone picked after writing na is asked again.
+function settleReview(f) {
+  const r = findContest(f.id)?.round;
+  if (!r) return;
+  f.replied = 'na';
+  if (!asksPrize(r.role, r.prize)) f.paid = 'na';
+  else if (f.paid === 'na') f.paid = '';
 }
 
 function postPage() {
@@ -324,7 +335,7 @@ function syncReview() {
   for (const b of $app.querySelectorAll('[data-seg]')) mark(b, f[b.dataset.seg] === b.dataset.v);
   syncHints(v.errors, () => f.tried);
   setBtn(btn, f.sending ? 'Posting…' : 'Post review', !v.ok || !!f.sending);
-  const bar = document.getElementById('rvbar'), text = D.reviewBarText(f, f.replace);
+  const bar = document.getElementById('rvbar'), text = D.reviewBarText(f, f.replace, isRoundId(f.id) ? 'prize' : undefined);
   if (bar.textContent !== text) bar.textContent = text;
 }
 // Take the person to the first field that still needs something.
@@ -772,6 +783,7 @@ function loadReviews(id) {
 async function postReview() {
   const f = S.review;
   if (!f || f.sending || f.checking) return;
+  settleReview(f);
   if (!D.validateReview(f).ok) { f.tried = true; syncReview(); goToFirstHint(); return; }
   if (!S.user) return requireSignIn('review', postReview);
   if (f.knownFor !== S.user.uid) return checkMineThenPost(f); // however they got signed in
@@ -798,11 +810,11 @@ async function checkMineThenPost(f) {
   const who = S.user.uid, r = S.reviews[f.id];
   if (!r || r.error || r.mineKnown === false) loadReviews(f.id);
   f.checking = true;
-  await S.reviews[f.id].ready;
+  const [, known] = await Promise.all([S.reviews[f.id].ready, !isRoundId(f.id) || rounds.askRole(f.id)]);
   f.checking = false;
   if (S.review !== f || S.user?.uid !== who) return;
   const got = S.reviews[f.id];
-  if (!got || got.error || !got.mineKnown) { toast("Couldn't check your earlier review. Try again."); return; } // unknown is never "none"
+  if (!known || !got || got.error || !got.mineKnown) { toast("Couldn't check your earlier review. Try again."); return; } // unknown is never "none"
   f.knownFor = who; f.had = false; f.replace = false;
   if (got.list.some((x) => x.mine)) return warnReplace(f);
   postReview();

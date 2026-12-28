@@ -88,7 +88,11 @@ export function stampOf(r, short = false) {
   return null;
 }
 // Seven days without a pick: everyone is told what it waits for.
-export const pickingText = (r, now) => (now - r.closes >= WAIT_DAYS * 86400000 ? 'Waiting for the host to pick' : 'Being picked');
+const overdue = (r, now) => now - r.closes >= WAIT_DAYS * 86400000;
+export const pickingText = (r, now) => (overdue(r, now) ? 'Waiting for the host to pick' : 'Being picked');
+export const unpickedText = (r, now) => `${closedText(r, now)} · ${overdue(r, now) ? pickingText(r, now) : entriesText(r.count)}`;
+// Reviews wait for a pick, but a host who never picks can still be reviewed.
+export const reviewsShown = (r, now) => !!r.picked || overdue(r, now);
 
 // ---------- the prize someone waits for comes first ----------
 const FRONT = ['sent', 'address', 'sending', 'notyet'];

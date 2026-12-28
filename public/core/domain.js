@@ -171,9 +171,10 @@ export function validateReview(r) {
 export const REVIEW_FIELDS = [['stars', 'stars'], ['paid', 'prizes'], ['replied', 'replies']];
 // replaces: an earlier review by this person exists and posting would replace it. What is missing still comes first.
 export const REPLACE_TEXT = 'You reviewed this before. Posting replaces it.';
-export function reviewBarText(f, replaces = false) {
+// prize: what the prize question is called on this form.
+export function reviewBarText(f, replaces = false, prize = 'prizes') {
   const { errors } = validateReview(f);
-  const left = REVIEW_FIELDS.filter(([k]) => errors[k]).map(([, word]) => word);
+  const left = REVIEW_FIELDS.filter(([k]) => errors[k]).map(([k, word]) => (k === 'paid' ? prize : word));
   if (left.length) return `Still needed: ${left.join(', ')}`;
   return replaces ? REPLACE_TEXT : 'One review per Pi account. You can edit it later.';
 }

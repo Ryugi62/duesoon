@@ -74,13 +74,14 @@ export async function getPast(deps, token) {
 export async function postReview(deps, token, body) {
   const u = await me(deps, token);
   const id = body?.contestId;
-  if (R.isRoundId(id)) await checkReviewer(deps, u, id);
+  let here = null; // a contest held here: replies are never asked, the prize only of its winner
+  if (R.isRoundId(id)) here = await checkReviewer(deps, u, id);
   else {
     const c = await findContest(deps, id);
     if (!c) throw new HttpError(404, 'no_contest');
     if (!D.canReview(c, deps.now())) throw new HttpError(409, 'still_open');
   }
-  const r = { stars: body.stars, paid: body.paid, replied: body.replied, text: (body.text || '').trim() };
+  const r = { stars: body.stars, paid: here && !here.asksPrize ? 'na' : body.paid, replied: here ? 'na' : body.replied, text: (body.text || '').trim() };
   const v = D.validateReview(r);
   if (!v.ok) throw new HttpError(400, 'invalid', JSON.stringify(v.errors));
   const key = `reviews/${id}/${u.uid}.json`; // one file per account = one review each

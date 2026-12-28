@@ -137,6 +137,7 @@ export async function checkReviewer(deps, u, id) {
   refuseHidden(f);
   if (!f.entries[u.uid]) throw new HttpError(403, 'entrants_only');
   if (!R.isOver(f, deps.now())) throw new HttpError(409, 'still_open');
+  return { asksPrize: R.asksPrize(R.roleOf(f, u.uid), f.round.prize) };
 }
 
 // ---------- reports ----------

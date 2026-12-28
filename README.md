@@ -10,7 +10,7 @@ Built for Pi Browser.
 - **Open a one-line contest for 1 Pi**: ask for a name, a caption or a slogan, set a prize in Pi and a closing time. Anyone signed in writes one line; lines stay sealed until it closes.
 - **Pick, send, confirm**: after it closes the host picks one line and sends the prize from their own Pi Wallet. It counts as *received* only when the winner says it came, and **Results** shows that to everyone. Duesoon never holds or sends the prize.
 - **Report and hide**: a report hides a line for you at once and for everyone after three accounts; its writer can ask for another look.
-- **Reviews, one per Pi account**: after a contest closes, people who entered it give stars and say whether the prize came on time and the host replied. Reviewers stay anonymous. Anyone can read them.
+- **Reviews, one per Pi account**: after a contest closes, people who entered it give stars and a few words, and the winner says whether the prize came on time. Reviewers stay anonymous. Anyone can read them.
 
 The code also holds a list of contests on other sites. It is switched off.
 

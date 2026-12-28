@@ -77,7 +77,7 @@ async def end(b, eng, w, h):
         await p.evaluate(f"location.hash = '{hsh}'"); await p.wait_for_timeout(1200); ck(await p.evaluate('location.hash') == hsh, f'{tag} {name} opens')
         ck('Demo wallet and sample contests. No real Pi.' == await p.locator('#app > .demo').first.inner_text(), f'{tag} {name} demo line')
         if SHOTS: await p.screenshot(path=f'{SHOTS}/front-{name}-{eng}-{w}.png')
-    await p.click('[data-star="5"]'); await p.click('[data-seg=paid][data-v=yes]'); await p.click('[data-seg=replied][data-v=yes]'); await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Review posted'); ck(True, ''); await c.close()
+    await p.click('[data-star="5"]'); await p.click('[data-seg=paid][data-v=yes]'); await p.click('#postrv'); await p.wait_for_selector('#toast.show >> text=Review posted'); ck(True, ''); await c.close()
 
 
 async def lines(b, prompt, want):

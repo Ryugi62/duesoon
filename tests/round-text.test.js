@@ -88,3 +88,15 @@ test('B19 Mine: my turn first (winner before host), then waiting, open, done; ev
   assert.equal(T.mineRow(all.find((x) => x.id === 'winner-done'), now).sub, 'You won · For fun');
   assert.equal(T.mineRow(all.find((x) => x.id === 'entrant-unconfirmed'), now).sub, 'Not picked · See the winner');
 });
+
+test('B25 Reviews show once a line is picked, or after seven days without a pick', () => {
+  const at = Date.UTC(2027, 0, 20), day = 86400000, r = (days, picked = null) => ({ closes: at - days * day, picked });
+  assert.equal(T.reviewsShown(r(0, { entryId: 'e' }), at), true);
+  assert.equal(T.reviewsShown(r(6.9), at), false); assert.equal(T.reviewsShown(r(7), at), true);
+});
+
+test('B26 a list row says the same as the contest it opens', () => {
+  const at = Date.UTC(2027, 0, 20), day = 86400000, r = (days) => ({ closes: at - days * day, count: 4, picked: null });
+  assert.match(T.unpickedText(r(2), at), /^Closed Jan 1[78] · 4 entries$/);
+  assert.match(T.unpickedText(r(8), at), /^Closed Jan 1[12] · Waiting for the host to pick$/);
+});
