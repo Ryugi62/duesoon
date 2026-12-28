@@ -265,9 +265,10 @@ async def flow(b, eng):
 
 async def looks(b, eng, size):
     """Longest words, longest names, biggest prize, at every size."""
-    w, h = size
-    for theme in ('dark', 'light'):
-        for name, text in (('140', LONG), ('ko', KO[:140]), ('word', (WORD * 3)[:140]), ('short', 'Cart Blanche')):
+    w, h = size; gate = asyncio.Semaphore(4)
+
+    async def one(theme, name, text):
+        async with gate:
             big = dict(prompt=LONG_Q if name != 'short' else 'Name my coffee cart', prize=1000 if name != 'short' else 5, host_name='sample_longusername')
             mine = [(ME, NAME, text)] + MADE[:3]; other = [('made-up-1', 'sample_longusername', text)] + MADE[1:4]
             for st in ('address', 'sending', 'sent', 'notyet', 'received'):
@@ -279,9 +280,11 @@ async def looks(b, eng, size):
             c, p = await mk(b, contest('r-t', lines=other, pick=0, stage='sent', **big), '#/r/r-t', w, h, theme, user=False); await look(p, f'result-{name}', eng); await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}#/results'); await p.wait_for_selector('.scr'); await look(p, f'results-{name}', eng); await p.goto(f'{BASE}?demo=1&slow=30&theme={theme}#/r/r-t/all'); await p.wait_for_selector('.scr'); await look(p, f'all-{name}', eng); await P.done(c, p, 'result')
             c, p = await mk(b, contest('r-t', lines=other + MADE[4:] + [('made-up-8', 'sample_longusername', text), ('made-up-9', 'sample_mia', 'Grounds')], **{**big, 'host': ME}), '#/r/r-t', w, h, theme); await look(p, f'pick-{name}', eng); await p.click('text=See all'); await p.wait_for_selector('.pr'); await look(p, f'picklist-{name}', eng); await p.click('[data-act=p-ask]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, f'confirm-{name}', eng); await P.done(c, p, 'pick')
             c, p = await mk(b, contest('r-t', lines=mine, hide=['r-t-e0'], **big), '#/r/r-t', w, h, theme); await look(p, f'hidden-{name}', eng); await P.done(c, p, 'hidden')
-        c, p = await mk(b, contest('r-t', lines=MADE, prompt=LONG_Q, prize=1000), '#/r/r-t', w, h, theme, user=False); await look(p, 'waiting', eng); await p.click('[data-act=r-menu]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, 'menu', eng); await P.done(c, p, 'waiting')
-        c, p = await mk(b, contest('r-t', host=ME, prompt=LONG_Q), '#/r/r-t', w, h, theme); await look(p, 'nobody', eng); await P.done(c, p, 'nobody')
-        c, p = await mk(b, contest('r-t', lines=MADE, pick=3, prize=0, prompt=LONG_Q), '#/r/r-t', w, h, theme, user=False); await look(p, 'fun', eng); await P.done(c, p, 'fun')
+            if name != 'short': return # the rest once for each theme
+            c, p = await mk(b, contest('r-t', lines=MADE, prompt=LONG_Q, prize=1000), '#/r/r-t', w, h, theme, user=False); await look(p, 'waiting', eng); await p.click('[data-act=r-menu]'); await p.wait_for_selector('.sheet.open'); await p.wait_for_timeout(250); await look(p, 'menu', eng); await P.done(c, p, 'waiting')
+            c, p = await mk(b, contest('r-t', host=ME, prompt=LONG_Q), '#/r/r-t', w, h, theme); await look(p, 'nobody', eng); await P.done(c, p, 'nobody')
+            c, p = await mk(b, contest('r-t', lines=MADE, pick=3, prize=0, prompt=LONG_Q), '#/r/r-t', w, h, theme, user=False); await look(p, 'fun', eng); await P.done(c, p, 'fun')
+    await asyncio.gather(*(one(t, *x) for t in ('dark', 'light') for x in (('140', LONG), ('ko', KO[:140]), ('word', (WORD * 3)[:140]), ('short', 'Cart Blanche'))))
 
 
 if __name__ == '__main__':
