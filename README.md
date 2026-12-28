@@ -1,6 +1,8 @@
 # Duesoon
 
-Someone asks for a name, a caption or a slogan. You answer in one line. A prize shows as received only after the winner says it came.
+![One line can win. One-line contests with Pi prizes.](public/preview-1.png)
+
+One-line contests with Pi prizes. Someone asks for a name, a caption or a slogan. You answer in one line. A prize shows as received only after the winner says it came.
 
 Built for Pi Browser.
 
