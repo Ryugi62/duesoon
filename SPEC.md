@@ -91,6 +91,7 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - B19 `#/mine`: my turn first (as winner before as host), then waiting, open, done. `#/results`: received and not received apart, no sign-in. `#/r/ID/all` lists every line, `#/r/ID/reviews` the reviews by people who entered.
 - B20 A line or contest hidden after reports tells its owner why, and the owner can ask for another look once (`POST appeals`). `scripts/flagged.mjs` lists what we have to look at.
 - B21 Picking, marking sent and saying received each ask once more, because none can be undone. A failed save says so and leaves the step as it was. The wallet address is asked for only when a winner taps to share it.
+- B23 A date, a time or an amount of Pi never breaks across two lines.
 - B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
 - The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
 

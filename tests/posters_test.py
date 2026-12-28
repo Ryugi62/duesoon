@@ -37,7 +37,7 @@ async def mk(b, q='', w=390, h=844, theme='dark', hash='', touch=True):
 async def done(c, p, what):
     ck(not p.errs, f'{what}: no page errors {p.errs[:2]}'); await c.close()
 
-T = lambda p, s='body': p.inner_text(s)
+async def T(p, s='body'): return (await p.inner_text(s)).replace('\xa0', ' ')
 H = lambda p: p.evaluate("location.hash || '#/'")
 signin = lambda p: p.click('.sheet [data-act=do-signin]')
 
@@ -50,6 +50,9 @@ for (const po of document.querySelectorAll('.po:not(.px>.po:not([data-fit]))')) 
   const sp = po.querySelector('.sp'); if (sp && sp.offsetHeight < 15.5) bad.push('gap ' + sp.offsetHeight); }
 for (const e of document.querySelectorAll('#app *, .sheet *')) { if (e.offsetParent && [...e.childNodes].some(x => x.nodeType === 3 && x.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12 && !e.closest('.dt')) bad.push('small ' + n(e)); }
 for (const e of document.querySelectorAll('.pg button,.pg a')) { const r = e.getBoundingClientRect(); if (r.height && r.height < 43.5 && !e.matches('.pdt,.dl,.demo button')) bad.push('low ' + Math.round(r.height) + ' ' + n(e)); if (r.width && !e.closest('.px') && (r.left < -1 || r.right > innerWidth + 1)) bad.push('off ' + n(e)); }
+const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+for (let t; (t = w.nextNode());) { if (!t.parentElement.offsetParent || t.parentElement.closest('.q,.won,.pgs')) continue;
+  for (const m of t.data.matchAll(/[A-Z][a-z]{2}\\s\\d{1,2}\\b|[\\d,]*\\d\\sPi\\b/g)) { const g = document.createRange(); g.setStart(t, m.index); g.setEnd(t, m.index + m[0].length); if (new Set([...g.getClientRects()].map(r => Math.round(r.top / 8))).size > 1) bad.push('split ' + m[0]); } }
 return bad }"""
 
 
