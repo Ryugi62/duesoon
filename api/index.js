@@ -1,6 +1,7 @@
 // Vercel entry. All /api/* requests are rewritten here (vercel.json).
 import { readFileSync } from 'node:fs';
 import { route, sharable } from '../public/core/router.js';
+import { OUTSIDE } from '../public/core/switches.js';
 import { realPi } from '../lib/pi.js';
 import { blobStore } from '../lib/store.js';
 
@@ -11,7 +12,7 @@ export default async function handler(req, res) {
   storeP ||= blobStore();
   const deps = {
     pi: realPi(), store: await storeP, contests, now: () => Date.now(),
-    sandbox: process.env.PI_SANDBOX === '1', piReady: !!process.env.PI_API_KEY,
+    sandbox: process.env.PI_SANDBOX === '1', piReady: !!process.env.PI_API_KEY, outside: OUTSIDE,
     admins: (process.env.DUESOON_ADMINS || '').split(',').filter(Boolean),
   };
   const url = new URL(req.url, 'http://x');

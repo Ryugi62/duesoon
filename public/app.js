@@ -2,11 +2,19 @@
 import * as D from './core/domain.js';
 import { createPayments } from './core/payments.js';
 import { isRoundId } from './core/rounds.js';
+import { OUTSIDE } from './core/switches.js';
 import { createRounds } from './rounds-app.js';
 import { DEMO, DEMO_CONTEST, realPi, demoPi, httpApi, demoApi } from './adapters.js';
 
-const DATA = window.DUESOON_DATA || { built: null, contests: [] };
-if (DEMO && !DATA.contests.some((c) => c.id === DEMO_CONTEST.id)) DATA.contests = [...DATA.contests, DEMO_CONTEST];
+const DATA = { built: null, contests: OUTSIDE && DEMO ? [DEMO_CONTEST] : [] };
+if (OUTSIDE) import('/data.js').catch(() => {}).then(() => {
+  const d = window.DUESOON_DATA;
+  if (!d) return;
+  DATA.built = d.built;
+  DATA.contests.unshift(...d.contests.filter((c) => !DATA.contests.some((x) => x.id === c.id))); // in place: the demo server holds the same list
+  d.contests = DATA.contests;
+  rerenderKeepFocus();
+});
 const params = new URLSearchParams(location.search);
 const pi = DEMO ? demoPi() : realPi();
 const api = DEMO ? demoApi(DATA.contests) : httpApi();
@@ -340,18 +348,17 @@ function previewRow(c) { return row(c, { bm: false }).replace('row tap', 'row').
 function about() {
   return `<header class="top"><button class="lnk" data-act="back">‹ Back</button><div class="sp"></div></header><div class="about">
 <h1>About Duesoon</h1>
-<p>Open hackathons and contests, soonest deadline first. Save the ones you want and set reminders. They show up when you open Duesoon and sign in.</p>
+<p>Someone needs a name, a caption or a slogan. They ask here and can offer a prize in Pi. You answer in one line, and they pick one.</p>
+<p>A prize shows as received only after the winner says it came. The host can’t add that.</p>
 ${S.user ? `<p>Signed in as <b style="color:var(--tx)">${esc(S.user.username)}</b>. <button class="lnk" data-act="signout">Sign out</button></p>` : ''}
-<h2>Contests in Duesoon</h2>
-<p>Anyone signed in with Pi can open a contest for 1 Pi and write one line in each. The host picks a line after it closes and sends the prize from their own Pi Wallet. Duesoon never holds it and can’t send or return it. A prize shows as received only when the winner says so.</p>
-<h2>Where the list comes from</h2>
-<p>We check public contest pages (Devpost, Unstop, Kaggle, DoraHacks and more) and list the name, deadline, top prize and link. Prizes shown in USD are converted at 1,400 KRW per USD when the source listed another currency. Always check the official page before you enter.</p>
+<h2>How it works</h2>
+<p>Sign in with Pi to write one line in each contest. Lines stay sealed until it closes. Then the host picks one and sends the prize from their own Pi Wallet. Duesoon never holds a prize and can’t send or return it.</p>
 <h2>Reviews</h2>
-<p>Anyone can read reviews. To write one, sign in with Pi after the contest closes. Each Pi account gets one review per contest. We never show who wrote a review.</p>
+<p>Anyone can read reviews. Only people who entered a contest can write one, after it closes. Each Pi account gets one review per contest. We never show who wrote it.</p>
 <h2>Payments</h2>
-<p>Hosts pay ${D.PRICE_LISTING} Pi to list a contest. Unlimited reminders cost ${D.PRICE_REMINDERS} Pi once. Payments go through the Pi wallet. We never see your wallet keys.</p>
+<p>Opening a contest costs 1 Pi, and it isn’t returned. You pay in the Pi wallet. We never see your wallet keys.</p>
 <h2 id="privacy">Privacy</h2>
-<ul><li>We keep your Pi username and user id, your saved contests, reminder settings and reviews, and the contests you open, the lines you write and the reports you send.</li><li>A contest and its lines show the Pi username of the person who wrote them. Lines stay sealed until the contest closes.</li><li>If you win and choose to share your wallet address, we keep it and show it only to the host of that contest.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Saved data lives in our app storage. To delete it, remove your saved contests or write to us through the Pi app listing.</li></ul>
+<ul><li>We keep your Pi username and user id, the contests you open, the lines you write, your reviews and the reports you send.</li><li>A contest and its lines show the Pi username of the person who wrote them. Lines stay sealed until the contest closes.</li><li>If you win and choose to share your wallet address, we keep it and show it only to the host of that contest.</li><li>We do not ask for email, phone or location, and we do not sell or share data.</li><li>Your data lives in our app storage. To delete it, write to us through the Pi app listing.</li></ul>
 <p><a class="lnk" href="/privacy.html">Full privacy policy</a> · <a class="lnk" href="/terms.html">Terms</a></p>
 <p style="margin-top:24px">This app works on the Pi Network.<br>Pi is a trademark of PI Community Company.</p>
 </div>`;
@@ -377,7 +384,8 @@ function parseRoute() {
 }
 let io = null, listingsAsked = false;
 function render() {
-  const r = parseRoute();
+  let r = parseRoute();
+  if (!OUTSIDE && (['explore', 'reviews', 'saved', 'post', 'detail'].includes(r.name) || (r.name === 'review' && !isRoundId(r.id)))) { history.replaceState({ i: at }, '', '#/'); stamp(); r = parseRoute(); } // Back does not lead there either
   const key = r.name + (r.id || '');
   if (current && current !== key) S.scroll[current] = scrollY;
   const chipsWas = $app.querySelector('.chips');
@@ -385,7 +393,7 @@ function render() {
   rounds.left(r.name);
   const html = r.poster ? rounds.page(r) : r.name === 'reviews' ? reviewsPage() : r.name === 'detail' ? detail(r.id) : r.name === 'review' ? reviewPage(r.id) : r.name === 'roundreviews' ? roundReviews(r.id) : r.name === 'saved' ? saved() : r.name === 'post' ? postPage() : r.name === 'about' ? about() : explore();
   $app.className = r.poster ? 'app pg' : 'app' + (['detail', 'review'].includes(r.name) ? ' has-bar' : '');
-  $app.innerHTML = html;
+  $app.innerHTML = (['review', 'roundreviews'].includes(r.name) && isRoundId(r.id) ? rounds.strip() : '') + html;
   if (!r.poster && !listingsAsked && !isRoundId(r.id)) { listingsAsked = true; loadListings(); } // the free store counts every read
   const chips = $app.querySelector('.chips');
   if (chips) chips.scrollLeft = S.chipX;
@@ -397,7 +405,7 @@ function render() {
   current = key;
   scrollTo(0, restore);
   rounds.drawn(r);
-  document.title = r.name === 'detail' && findContest(r.id) ? `${findContest(r.id).name} · Duesoon` : 'Duesoon — never miss a deadline';
+  document.title = r.name === 'detail' && findContest(r.id) ? `${findContest(r.id).name} · Duesoon` : 'Duesoon: one-line contests with Pi prizes';
 }
 function watchFeed(want = 0) {
   appendFeed();
@@ -542,15 +550,15 @@ addEventListener('keydown', (e) => {
 // The page footer sits under hundreds of rows, so the sheets carry the same link.
 const SHEET_ABOUT = '<a class="not" href="#/about" data-act="sheet-about">About · Privacy</a>';
 const SIGNIN_TITLES = { save: 'Sign in to save this', remind: 'Sign in to get reminders', review: 'Sign in to write a review', post: 'Sign in to add a contest link', saved: 'Sign in to see saved contests', signin: 'Sign in with your Pi account', entry: 'Sign in to submit your line', open: 'Sign in to open a contest', report: 'Sign in to report this' };
-const SIGNIN_NOTES = { entry: 'One line per Pi account. Browsing never needs sign-in.', open: 'Your contest carries your Pi username. Browsing never needs sign-in.', report: 'One report per Pi account. Browsing never needs sign-in.' };
+const SIGNIN_NOTES = { entry: 'One line per Pi account. Browsing never needs sign-in.', open: 'Your contest carries your Pi username. Browsing never needs sign-in.', review: 'One review per Pi account. Your name isn’t shown. Browsing never needs sign-in.', report: 'One report per Pi account. Browsing never needs sign-in.' };
 function requireSignIn(reason, after) {
   if (S.user) return after();
-  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">${SIGNIN_NOTES[reason] || 'Saved contests and deadline reminders stay with your Pi account. Browsing never needs sign-in.'}</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>${SHEET_ABOUT}`);
+  openSheet(`<h2>${SIGNIN_TITLES[reason] || SIGNIN_TITLES.signin}</h2><p class="note" style="margin:8px 0 20px">${SIGNIN_NOTES[reason] || 'Write a line, open a contest, or say your prize came. Browsing never needs sign-in.'}</p><button class="btn" data-act="do-signin">Sign in with Pi</button><button class="not" data-act="close-sheet">Not now</button>${SHEET_ABOUT}`);
   pendingAfter = after;
 }
 let pendingAfter = null;
 function outsideSheet() {
-  openSheet(`<h2>Sign in works in Pi Browser</h2><p class="note" style="margin:8px 0 20px">You can browse every contest here. To save and get reminders, open Duesoon in Pi Browser on your phone.</p><button class="btn ghost" data-act="copy-link">Copy link</button>${SHEET_ABOUT}`);
+  openSheet(`<h2>Sign in works in Pi Browser</h2><p class="note" style="margin:8px 0 20px">You can read contests and results here. To write a line or open a contest, use Pi Browser on your phone.</p><button class="btn ghost" data-act="copy-link">Copy link</button>${SHEET_ABOUT}`);
 }
 
 // ---------- sign in ----------
@@ -597,6 +605,7 @@ function signOut() {
   go('#/');
 }
 function remindNow() {
+  if (!OUTSIDE) return;
   const due = D.dueReminders(S.state, Object.values(S.state.saved), now(), tz());
   if (!due.length) return;
   const c = due.sort((a, b) => D.deadlineMs(a) - D.deadlineMs(b))[0];
@@ -932,6 +941,7 @@ document.addEventListener('pointercancel', swEnd);
 
 // ---------- start ----------
 async function loadListings(manual) {
+  if (!OUTSIDE) return;
   try {
     const r = await api.listings();
     S.listings = { at: now(), items: r.listings || [] };

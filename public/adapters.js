@@ -1,5 +1,6 @@
 // Outside world: Pi SDK (real or demo) and the API (HTTP or in-browser demo).
 import { route } from './core/router.js';
+import { OUTSIDE } from './core/switches.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const params = new URLSearchParams(location.search);
@@ -156,7 +157,13 @@ function demoRounds(now) {
 
 // Demo only: nobody else is there, so made-up people play their part once a contest was skipped to its closing time.
 // They write lines, pick yours, share an address, send, and say it came. Yours is never pressed for you.
-const DEMO_LINES = ['Ask me again on Monday', 'My grandmother would approve', 'Only if there is cake', 'Louder, for the people in the back'];
+const DEMO_LINES = {
+  first: ['Did my prize stop for coffee?', 'My wallet keeps asking about you', 'Day 7. I have named the empty space', 'No rush. I only check every minute'],
+  name: ['Good Company', 'Sunny Side', 'Second Nature', 'Little Wonder'],
+  slogan: ['Small start, big smile', 'Come for a minute, stay all day', 'Better with company', 'Made for Mondays too'],
+  other: ['Nobody told me it was Monday', 'This was not in the plan', 'Worth every minute', 'Ask me again tomorrow'],
+};
+const demoLines = (id, prompt) => DEMO_LINES[id === 'r-sample-first' ? 'first' : /\bname\b/i.test(prompt) ? 'name' : /\b(slogan|motto|tagline)\b/i.test(prompt) ? 'slogan' : 'other'];
 function madeUpPeople(db, now) {
   const isYou = (uid) => /^demo-/.test(uid || '');
   let moved = false;
@@ -202,7 +209,7 @@ export function demoApi(contests) {
     async approve(id) { window.__demoPayments[id].status.developer_approved = true; },
     async complete(id) { await wait(900); if (window.__demoPayments?.[id]) window.__demoPayments[id].status.developer_completed = true; },
   };
-  const deps = { pi, store, contests, now: () => Date.now(), sandbox: true, piReady: true };
+  const deps = { pi, store, contests, now: () => Date.now(), sandbox: true, piReady: true, outside: OUTSIDE };
   let token = '';
   const slow = +(params.get('slow') || 250);
   async function call(method, path, body = {}, query = {}) {
@@ -226,7 +233,7 @@ export function demoApi(contests) {
     if (!r || r.closes <= t) return;
     r.closes = t; db[`demo-skip/${id}`] = t;
     const lines = Object.keys(db).filter((k) => k.startsWith(`${at}entry/`));
-    if (lines.length < 3) DEMO_LINES.forEach((text, i) => { db[`${at}entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: ['sample_leo', 'sample_ana', 'sample_ivy', 'sample_tom'][i], text, at: t - 60000 * (i + 1), edited: t }; });
+    if (lines.length < 3) demoLines(id, r.prompt).forEach((text, i) => { db[`${at}entry/made-up-${i}.json`] = { id: `sample-${id}-${i}`, uid: `made-up-${i}`, username: ['sample_leo', 'sample_ana', 'sample_ivy', 'sample_tom'][i], text, at: t - 60000 * (i + 1), edited: t }; });
     persist();
   }
   return { skip, setToken(t) { token = t; }, ...endpoints((p, q) => call('GET', p, {}, q), (m, p, b) => call(m, p, b)) };

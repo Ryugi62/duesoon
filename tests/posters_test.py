@@ -79,7 +79,7 @@ async def looks(b, eng, size):
     for w, h in [size]:
         for theme in ('dark', 'light'):
             c, p = await mk(b, '&rounds=one', w, h, theme); await look(p, '1-first-day', eng); ck(await p.locator('.own').count() == 1 and not await p.locator('text=Open one').count(), 'one contest: the dashed box stays'); await done(c, p, 'first day')
-            c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('No contests open right now' in await T(p), 'empty words'); await done(c, p, 'none')
+            c, p = await mk(b, '&rounds=none', w, h, theme); await look(p, '1-none', eng); ck('One line can win a prize in Pi' in await T(p), 'empty words'); await done(c, p, 'none')
             c, p = await mk(b, '', w, h, theme); await look(p, '2-home', eng)
             for q in (None, LONG_Q, WORD, '우리 동네 버스 정류장에 붙일 한 줄을 지어 주세요'):
                 if q: await p.evaluate("q => { for (const e of document.querySelectorAll('[data-round=r-sample-cart] h2,[data-round=r-sample-cart] .pk')) e.textContent = q; dispatchEvent(new Event('resize')) }", q); await p.wait_for_timeout(150)
@@ -114,8 +114,8 @@ async def home(b, eng):
     ck(order == ['r-sample-late', 'r-sample-cart', 'r-sample-club', 'r-sample-first'], f'soonest first {order}')
     d = await p.evaluate("(() => { const a = document.querySelectorAll('article'), k = document.getElementById('deck').getBoundingClientRect(); return [a[1].getBoundingClientRect().top, k.bottom] })()")
     ck(80 <= d[1] - d[0] <= 160, f'next poster peeks {d}')
-    await p.click('text=Contests elsewhere'); await p.wait_for_selector('.chips'); ck(await H(p) == '#/elsewhere', 'elsewhere'); await p.go_back(); await p.wait_for_selector('#deck')
-    # what is scrolled to stays after a visit elsewhere
+    ck(not await p.locator('text=Contests elsewhere').count(), 'no way outside')
+    # what is scrolled to stays after another screen
     await p.evaluate("document.getElementById('deck').scrollTop = document.querySelectorAll('article')[2].offsetTop - document.getElementById('deck').offsetTop"); await p.wait_for_timeout(500)
     top = "[...document.querySelectorAll('article')].find(e => e.getBoundingClientRect().top >= 0).dataset.round"
     ck(await p.evaluate(top) == 'r-sample-club', 'snapped to the third'); ck(await p.evaluate("(() => { const a = document.querySelector('[data-round=r-sample-club]'); return getComputedStyle(a.querySelector('h2')).opacity + getComputedStyle(a.querySelector('.pk')).opacity })()") == '10', 'arrived: the big words only'); await p.click('[data-round=r-sample-club] [data-act=r-write]'); ck(await H(p) == '#/write/r-sample-club', 'write opens'); await p.click('[data-act=back]'); await p.wait_for_selector('#deck'); await p.wait_for_timeout(200)

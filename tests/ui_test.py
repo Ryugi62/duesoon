@@ -1,7 +1,7 @@
 """Browser test: walks the 14 designed screens in demo mode and checks the flows.
 
 Usage: python3 tests/ui_test.py BASE_URL [--shots DIR] [--engines chromium,webkit]
-Demo mode (?demo=1) runs the real server rules in the browser with a fake Pi wallet.
+Demo mode (?elsewhere=1&demo=1) runs the real server rules in the browser with a fake Pi wallet.
 """
 import asyncio, sys, json, os
 from datetime import datetime, timedelta, timezone
@@ -28,7 +28,7 @@ async def page_for(browser, w, h, theme, q='', extra=()):
     pg = await ctx.new_page()
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    url = f'{BASE}?demo=1&theme={theme}{q}#/elsewhere'
+    url = f'{BASE}?elsewhere=1&demo=1&theme={theme}{q}#/elsewhere'
     await pg.goto(url)
     await pg.evaluate('localStorage.clear()')
     await pg.goto(url)
@@ -51,7 +51,7 @@ async def designer_fixes(browser, eng, w, h, theme):
     tag = f'{eng} {w} {theme}'
     today = [{'kind': 'hackathon', 'timeKnown': False, 'prizeUsd': 0, 'src': 'example.org', 'url': 'https://example.org/today', 'pi': False, 'id': f'today-{k}', 'name': f'Sample Closing Today {k}', 'due': due_in(0)} for k in (1, 2)]
     ctx, pg, errs = await page_for(browser, w, h, theme, extra=today)
-    base = f'{BASE}?demo=1&theme={theme}'
+    base = f'{BASE}?elsewhere=1&demo=1&theme={theme}'
     css = 'e => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return {h: r.height, size: c.fontSize, color: c.color, wrap: c.textWrapStyle || c.textWrap, mid: (r.left + r.right) / 2, bottom: r.bottom} }'
     sub = await pg.evaluate("() => { const e = document.createElement('i'); e.style.color = 'var(--sub)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c }")
     foot = await pg.locator('.foot a').evaluate(css)
@@ -168,7 +168,7 @@ async def screens(browser, eng, w, h, theme):
     await shot(pg, '02-explore-signed', eng, w, theme)
     # 4 detail with reviews (closed contest, two users)
     cid = await closed_id(pg)
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/review/{cid}')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}#/review/{cid}')
     await pg.wait_for_selector('.av, .top')
     await pg.wait_for_selector('[data-star]', timeout=5000)
     await shot(pg, '07-review-empty', eng, w, theme)
@@ -182,18 +182,18 @@ async def screens(browser, eng, w, h, theme):
     check('3 reviews' in await pg.inner_text('body'), f'{tag}: review shows')
     # open contest detail
     oid = await pg.evaluate("window.DUESOON_DATA.contests.find(c => c.pi).id")
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/c/{oid}')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}#/c/{oid}')
     await pg.wait_for_selector('.facts'); await pg.wait_for_timeout(500)
     check(await pg.locator('[data-act=write]').count() == 0, f'{tag}: A7 no write button on open contest')
     await pg.click('.bar [data-act=remind]')
     check(await pg.get_attribute('.bar [data-act=remind]', 'aria-pressed') == 'true', f'{tag}: reminder on from detail')
     await shot(pg, '04-detail-open', eng, w, theme)
     # 5 saved
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/saved')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}#/saved')
     await pg.wait_for_selector('.av'); await pg.wait_for_selector('h1'); await pg.wait_for_timeout(300)
     await shot(pg, '05-saved', eng, w, theme)
     # 9 post
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/post')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}#/post')
     await pg.wait_for_selector('#f-title')
     check(await pg.inner_text('h1') == 'Add a contest link' and await pg.inner_text('[data-nav="2"]') == 'Add a link' and await pg.inner_text('[data-act=pay]') == 'Pay 1 Pi and add link' and 'For a contest held on another site.' in await pg.inner_text('#app'), f'{tag}: A26 says it adds a link')
     box = await pg.locator('text=Run one in Duesoon instead').bounding_box()
@@ -221,7 +221,7 @@ async def screens(browser, eng, w, h, theme):
     await pg.click('text=View listing')
     await pg.wait_for_selector('h1')
     check('Open Source Grants' in await pg.inner_text('h1'), f'{tag}: A10 listing opens')
-    await pg.goto(f'{BASE}?demo=1&theme={theme}#/elsewhere')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}#/elsewhere')
     await pg.wait_for_selector('.chips')
     await pg.click('[data-chip=grant]')
     await pg.wait_for_selector('.tag', timeout=5000)
@@ -265,7 +265,7 @@ async def screens(browser, eng, w, h, theme):
     # 12 cancelled, 13 offline, 15 outside, failed save revert
     ctx, pg, errs = await page_for(browser, w, h, theme, '&pay=cancel')
     await sign_in(pg)
-    await pg.goto(f'{BASE}?demo=1&pay=cancel&theme={theme}#/post'); await pg.wait_for_selector('#f-title')
+    await pg.goto(f'{BASE}?elsewhere=1&demo=1&pay=cancel&theme={theme}#/post'); await pg.wait_for_selector('#f-title')
     await pg.fill('#f-title', 'Keep me'); await pg.fill('#f-url', 'https://example.org/x'); await pg.fill('#f-deadline', '2027-02-01T12:00'); await pg.click('[data-kind=hackathon]')
     await pg.click('[data-act=pay]'); await pg.wait_for_selector('text=Payment cancelled', timeout=5000)
     await shot(pg, '12-cancelled', eng, w, theme)

@@ -1,7 +1,7 @@
 {
   "name": "duesoon",
   "version": "1.0.0",
-  "description": "Open hackathons and contests, soonest deadline first. Built for Pi Browser.",
+  "description": "One-line contests with Pi prizes. Built for Pi Browser.",
   "scripts": {
     "test": "node --test tests/*.test.js"
   },

@@ -19,7 +19,7 @@ async def mk(b, q='', w=390, h=844, touch=True, theme='dark', hash='#/elsewhere'
     p = await c.new_page(); p.errs = []; p.tag = f'{w} {theme}'
     p.set_default_timeout(7000 * SLOW)
     p.on('pageerror', lambda e: p.errs.append(str(e)))
-    await p.goto(f'{BASE}?demo=1&theme={theme}{q}{hash}'); await p.wait_for_selector('.top'); await p.wait_for_timeout(450)
+    await p.goto(f'{BASE}?elsewhere=1&demo=1&theme={theme}{q}{hash}'); await p.wait_for_selector('.top'); await p.wait_for_timeout(450)
     return c, p
 
 async def sign(p):
@@ -348,7 +348,7 @@ async def run(b, eng):
         c = await b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, user_agent='Mozilla/5.0 PiBrowser')
         await c.add_init_script("window.Pi = { init() {}, authenticate: () => new Promise(() => {}), createPayment() {} }; localStorage['duesoon-signed'] = 'u1'; localStorage['duesoon-paid'] = JSON.stringify([{ id: 'x', txid: '7f3aaaaac91e', type: 'listing', uid: 'u1', at: Date.now() }])")
         for h in ('#/elsewhere', '#/post'):
-            p = await c.new_page(); p.tag = '390 dark'; p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e))); await p.goto(f'{BASE}?theme=dark{h}')
+            p = await c.new_page(); p.tag = '390 dark'; p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e))); await p.goto(f'{BASE}?elsewhere=1&theme=dark{h}')
             try: await p.wait_for_selector('#toast.show >> text=We got your payment' if h == '#/elsewhere' else '.ctr >> text=We got your payment', timeout=18000); await p.wait_for_timeout(0 if h == '#/elsewhere' else 15500); ck(True, '')
             except Exception: ck(False, f'paidslow {h}: money told')
             await shot(p, 'paidslow-' + ('explore' if h == '#/elsewhere' else 'post'))

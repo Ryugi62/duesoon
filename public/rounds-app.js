@@ -1,6 +1,7 @@
 // Poster screens: contests opened and entered inside the app. State lives in S.rd, rules in core/rounds.js, words in core/round-text.js.
 import * as R from './core/rounds.js';
 import * as T from './core/round-text.js';
+import { OUTSIDE } from './core/switches.js';
 
 const LS = { rounds: 'duesoon-rounds', draft: 'duesoon-round-draft', lines: 'duesoon-lines', mine: 'duesoon-mine' };
 const COLOR_NAMES = ['Coral', 'Sky', 'Lime', 'Pink', 'Green', 'Bone'];
@@ -63,7 +64,7 @@ export function createRounds(x) {
   const todos = () => (S.user ? rd.mine.items.filter((r) => r.todo).length : 0);
   const x44 = (act, label, ic, extra = '') => `<button class="ic44" data-act="${act}" aria-label="${label}" ${extra}>${icon(ic)}</button>`;
   const tabs = (n) => `<header class="top bare">${logo()}<nav class="two" aria-label="Contests"><a href="#/" ${n ? '' : 'aria-current="page"'}>Open now</a><a href="#/results" ${n ? 'aria-current="page"' : ''}>Results</a></nav><div class="sp"></div>${account()}</header>`;
-  const foot = (open = true) => `<footer class="hfoot"><a href="#/elsewhere">Contests elsewhere</a><a href="#/mine">Mine${todos() ? `<i class="n" aria-label="${todos()} to do">${todos()}</i>` : ''}</a>${open ? '<a class="ac" href="#/new">Open one</a>' : ''}</footer>`;
+  const foot = (open = true) => `<footer class="hfoot">${OUTSIDE ? '<a href="#/elsewhere">Contests elsewhere</a>' : ''}<a href="#/mine">Mine${todos() ? `<i class="n" aria-label="${todos()} to do">${todos()}</i>` : ''}</a>${open ? '<a class="ac" href="#/new">Open one</a>' : ''}</footer>`;
   const dashed = (title, text, btn) => `<section class="po dash"><div class="sp"></div><h1 class="q" data-size="58">${title}</h1>${text ? `<p class="sub">${text}</p>` : ''}<div class="sp"></div>${btn}</section>`;
   const inv = (act, t) => `<button class="btn inv" data-act="${act}">${t}</button>`;
   function poster(r, stacked = false) {
@@ -93,8 +94,9 @@ ${over ? '' : host ? `<button class="btn o" data-act="r-share" data-id="${id}">S
     else if (list.length) body = `<div class="deck" id="deck">${list.map((r) => poster(r, true)).join('')}</div>`;
     else if (rd.error) body = `<div class="solo">${dashed('Couldn’t load contests', '', inv('r-retry', 'Retry'))}</div>`;
     else if (!rd.fresh) body = '<div class="solo"><section class="po wait" role="status"><div class="sm"><span>Loading contests…</span></div></section></div>';
-    else body = `<div class="solo">${dashed('No contests open right now', '', '<a class="btn inv" href="#/new">Open the first one for 1 Pi</a>')}</div>`;
-    return strip() + tabs(0) + offline + body + foot(!one);
+    else body = ((one = true), `<div class="solo"><section class="po dash hi"><div class="sm"><span>No contests open</span><a class="how" href="#/about">How it works</a></div><div class="sp"></div><h1 class="q" data-size="62">One line can win a prize in Pi</h1><p class="sub">Someone asks for a name, a caption or a slogan. You answer in one line.</p><p class="sub">A prize shows as received only after the winner says it came.</p><div class="sp"></div><a class="btn inv" href="#/new">Open the first one for 1 Pi</a></section></div>`);
+    const intro = !S.user && !S.signing && (list.length || front) ? '<p class="intro"><span>One-line contests with Pi prizes</span><a href="#/about">How it works</a></p>' : '';
+    return strip() + tabs(0) + intro + offline + body + foot(!one);
   }
 
   // ---------- after it closes ----------
@@ -647,7 +649,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
       const res = await api.submitEntry(r.id, text, replace);
       delete rd.lines[r.id]; cache();
       upsert(res.round); rd.skipId = r.id;
-      const say = () => x.toast(`Submitted. Sealed until ${tie(T.dayText(r.closes))}`);
+      const say = () => x.toast(`Submitted. Sealed until ${tie(T.dayText(r.closes))}. The result will be in Mine.`, { label: 'Mine', run: () => x.push('#/mine') }, 6000);
       if (rd.entry !== e || x.route().name !== 'write') return say();
       x.back(say);
     } catch (err) {
@@ -833,7 +835,7 @@ ${r.details ? `<button class="wd" data-act="r-details" data-id="${esc(id)}"><spa
 
   const pages = { home, results, mine, round: (id) => one(id), all: allPage, write: writePage, new: newPage, newdetails: detailsPage };
   return {
-    page: (route) => pages[route.name](route.id), drawn, load, paid, asContest, absent, entered, pending,
+    page: (route) => pages[route.name](route.id), strip, drawn, load, paid, asContest, absent, entered, pending,
     act(name, t) { acts[name]?.(t); },
     left(name) {
       if (name === 'home' && rd.was && !rd.was.startsWith('home')) { // opened again: the prize I wait for goes first now

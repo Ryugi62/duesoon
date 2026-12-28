@@ -1,4 +1,4 @@
-// Server use cases. Pure apart from injected deps: { pi, store, contests, now }.
+// Server use cases. Pure apart from injected deps: { pi, store, contests, now, outside }.
 import * as D from './domain.js';
 import * as R from './rounds.js';
 import { checkReviewer, openRound } from './round-handlers.js';
@@ -110,6 +110,7 @@ export async function approvePayment(deps, token, paymentId) {
   if (p.user_uid !== u.uid) throw new HttpError(403, 'not_your_payment');
   checkMetadata(p.metadata, deps.now());
   if (Number(p.amount) !== PRICES[p.metadata.type]) throw new HttpError(400, 'wrong_amount');
+  if (p.metadata.type !== 'contest' && !deps.outside) throw new HttpError(410, 'switched_off'); // no screen gives anything back for it
   if (p.status?.cancelled || p.status?.user_cancelled) throw new HttpError(409, 'cancelled');
   if (p.metadata.type === 'reminders' && (await deps.store.get(`state/${u.uid}.json`))?.unlimited) throw new HttpError(409, 'already_unlocked'); // unlocked on another device
   if (!p.status?.developer_approved) await deps.pi.approve(paymentId);

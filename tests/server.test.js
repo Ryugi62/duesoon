@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { route, sharable } from '../public/core/router.js';
 import { memoryStore, blobStore } from '../lib/store.js';
+import { COLORS } from '../public/core/rounds.js';
 
 const NOW = Date.UTC(2026, 11, 26, 0, 0);
 function fakePi() {
@@ -19,7 +20,7 @@ const contests = [
   { id: 'old', name: 'Old Hack', kind: 'hackathon', due: '2026-12-20', src: 'Devpost', url: 'https://o.devpost.com' },
   { id: 'open', name: 'Open Hack', kind: 'hackathon', due: '2027-01-20', src: 'Devpost', url: 'https://p.devpost.com' },
 ];
-const mk = () => { const pi = fakePi(); return { pi, store: memoryStore(), contests, now: () => NOW, sandbox: true, piReady: true }; };
+const mk = () => { const pi = fakePi(); return { pi, store: memoryStore(), contests, now: () => NOW, sandbox: true, piReady: true, outside: true }; };
 const call = (deps, method, path, token, body = {}, query = {}) => route(deps, { method, path, token, body, query });
 const draft = { title: 'Open Source Grants', url: 'https://example.org/g', deadline: '2027-01-18T14:59:00.000Z', kind: 'grant', prize: 'Up to $10,000' };
 
@@ -88,6 +89,18 @@ test('reminders unlock payment sets unlimited server-side', async () => {
   assert.equal(r.state.unlimited, true);
   d.pi.payments.r2 = { ...structuredClone(d.pi.payments.r1), identifier: 'r2', status: {}, transaction: null };
   assert.equal((await call(d, 'POST', 'payments/approve', 'alice', { paymentId: 'r2' }))[0], 409, 'A24 never paid for twice, also from another device');
+});
+
+test('C2 switched off: no new Pi for links or reminders, a contest in the app still opens, Pi already sent is still honoured', async () => {
+  const d = { ...mk(), outside: undefined };
+  const pay = (id, metadata, txid) => { d.pi.payments[id] = { identifier: id, user_uid: 'u-a', amount: 1, metadata, status: {}, transaction: txid ? { txid } : null }; };
+  pay('l', { type: 'listing', draft }); pay('r', { type: 'reminders' });
+  pay('c', { type: 'contest', draft: { prompt: 'Name my cart', color: COLORS[0], prize: 5, closes: NOW + 3 * 86400000, details: '' } });
+  for (const id of ['l', 'r']) assert.deepEqual(await call(d, 'POST', 'payments/approve', 'alice', { paymentId: id }), [410, { error: 'switched_off' }]);
+  assert.deepEqual(d.pi.calls, []);
+  assert.equal((await call(d, 'POST', 'payments/approve', 'alice', { paymentId: 'c' }))[0], 200);
+  pay('sent', { type: 'listing', draft }, 'tx');
+  assert.equal((await call(d, 'POST', 'payments/complete', 'alice', { paymentId: 'sent' }))[0], 200);
 });
 
 test('paid but store fails -> 202 queued', async () => {

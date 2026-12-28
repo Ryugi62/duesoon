@@ -1,9 +1,9 @@
 # Duesoon — SPEC
 
 ## 0. Purpose
-Open hackathons and contests, soonest deadline first, for Pi users. Built for the Pi Next hackathon.
-Sign in with Pi to save contests and get deadline reminders. Hosts pay 1 Pi to list a contest.
-Only signed-in Pi accounts can review a closed contest, one review per account per contest.
+One-line contests with Pi prizes, for Pi users. Built for the Pi Next hackathon. Someone asks for a name, a caption or a slogan; people answer in one line; a prize shows as received only after the winner says it came.
+Opening a contest costs 1 Pi. People who entered can review it after it closes, one review per account.
+The list of contests on other sites (A items below) is kept in the code and switched off: see C1-C3. Where a C item differs from an A or B item, C holds.
 
 ## 1. Success (numbers)
 - First paint never blank: the list renders from bundled data before any network call (0 requests needed).
@@ -94,6 +94,13 @@ Only signed-in Pi accounts can review a closed contest, one review per account p
 - B23 A date, a time or an amount of Pi never breaks across two lines.
 - B22 Lines shrink to 22, then the step under them to 20, then whole lines end in …. Buttons and the mark stay inside the poster, down to 320x540.
 - The demo plays the other side (`madeUpPeople`) and can skip ahead to when my contest closes. The real app does neither.
+
+### Contests on other sites are off (`tests/copy.test.js`, `tests/server.test.js`, `tests/front_test.py`)
+- C1 One switch, `core/switches.js`. Off: no link leads outside, `#/elsewhere`, `#/saved`, `#/post`, `#/reviews`, `#/c/…` and `#/review/…` of an outside contest become the first screen and Back never returns to them, the list file is not read, no reminder pops up. Nothing in an address turns it on at the real site; `?elsewhere=1` works on localhost for the old tests.
+- C2 Off: the server approves no new payment for a link or reminders (410 `switched_off`). Pi already sent is still completed. Opening a contest is unchanged.
+- C3 Title, descriptions, sign-in sheets, About, privacy, terms and README speak of one-line contests only.
+- C4 No contest open: the first screen says what the app is, with How it works. Signed out with contests: one line above the poster, none when signed in, signing in, or under 580 high.
+- C5 After submitting, the toast says the result will be in Mine and has a Mine button for 6 s. In the demo, made-up lines fit the prompt, and the review pages carry the demo line too.
 
 ## 5. UI acceptance
 Follows `projects/pi-next-2027/정한모양.md` (colors, type ≥12px, 48px buttons, 44px bookmarks, sheet 220 ms closes on outside tap / drag down / Esc, no Pi logo/purple/gold, π symbol never used).
