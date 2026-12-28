@@ -13,7 +13,7 @@ export function leftOf(r, now, tz) {
 export const prizeLine = (n) => (n ? `${n.toLocaleString('en-US')} Pi prize` : 'For fun, no prize');
 export const prizeShort = (n) => (n ? `${n.toLocaleString('en-US')} Pi` : 'For fun');
 export const entriesText = (n) => (n ? `${n.toLocaleString('en-US')} ${n === 1 ? 'entry' : 'entries'}` : 'No entries yet');
-export const promptSize = (s) => (s.length <= 20 ? 72 : s.length <= 40 ? 60 : s.length <= 60 ? 52 : 44);
+export const promptSize = (s) => (s.length <= 20 ? 72 : s.length <= 30 ? 62 : s.length <= 40 ? 58 : s.length <= 60 ? 52 : 44);
 
 // Soonest first, then the ones I wrote for or host. keep = ids already on screen: they stay where they are.
 export function homeOrder(list, now, { keep = [], first = null } = {}) {

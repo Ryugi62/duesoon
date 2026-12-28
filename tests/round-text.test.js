@@ -18,7 +18,7 @@ test('B10 words on a poster', () => {
   assert.deepEqual([0, 1, 1204].map(T.entriesText), ['No entries yet', '1 entry', '1,204 entries']);
 });
 test('B10 start size follows the length, long ones start smaller', () => {
-  assert.deepEqual([20, 40, 60, 80].map((n) => T.promptSize('x'.repeat(n))), [72, 60, 52, 44]);
+  assert.deepEqual([20, 30, 40, 60, 80].map((n) => T.promptSize('x'.repeat(n))), [72, 62, 58, 52, 44]);
 });
 test('B11 order: soonest first, mine last, the one just opened on top', () => {
   const list = [r({ id: 'c', closes: now + 9 * H }), r({ id: 'mine', closes: now + H, mine: { id: 'e', text: 'x' } }), r({ id: 'host', closes: now + 2 * H, role: 'host' }), r({ id: 'a', closes: now + 3 * H }), r({ id: 'gone', closes: now - 1 })];

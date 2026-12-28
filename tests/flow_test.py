@@ -313,9 +313,9 @@ async def run(b, eng):
         async def locked(p, what):
             await p.wait_for_timeout(350); t = await T(p)
             ck('We got your payment' in t and not await p.locator('[data-act=pay], #f-title').count(), f'{p.tag} paidonce {what}: {t[:90]!r}')
-        for w, th in ((390, 'dark'), (320, 'light')):
+        async def size(w, th):
             for way in ('explore', 'back-link', 'tab-again', 'browser-back', 'no-reload', 'sign-out', 'fail-in', 'draft'):
-                c, p = await mk(b, w=w, theme=th); await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
+                print('   ', w, way, flush=True); c, p = await mk(b, w=w, theme=th); await sign(p); await p.evaluate(KEEP); await fill(p); await p.click('[data-act=pay]'); await p.wait_for_selector('text=We got your payment', timeout=9000)
                 if way == 'fail-in': await p.evaluate("localStorage.__fail = 1"); await c.add_init_script("if (localStorage.__fail) window.__failMe = 1")
                 if way != 'no-reload':
                     await p.evaluate(f"history.replaceState(null, '', '{'#/elsewhere' if way in ('explore', 'fail-in', 'sign-out', 'draft') else '#/post'}')"); await p.reload(); await p.wait_for_selector('.top'); await p.wait_for_timeout(1300)
@@ -328,7 +328,7 @@ async def run(b, eng):
                 if way == 'sign-out':
                     await p.click('.avb'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300)
                     ck('We got your payment' not in await T(p), f'{p.tag} paidonce sign-out: nothing told to nobody')
-                    await p.click('[data-nav="2"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await locked(p, way)
+                    await p.click('text=Contests elsewhere'); await p.click('[data-nav="2"]'); await p.click('[data-act=do-signin]'); await p.wait_for_selector('.av'); await locked(p, way)
                 if way == 'draft':  # a form filled in signed out, sign-in happens on the pay button
                     await p.click('.avb'); await p.click('[data-act=signout]'); await p.wait_for_timeout(300); await p.evaluate("location.hash = '#/post'"); await p.wait_for_selector('#f-title')
                     await p.fill('#f-title', 'Second'); await p.fill('#f-url', 'https://example.org/2'); await p.fill('#f-deadline', '2027-01-18T23:59'); await p.click('[data-kind=grant]')
@@ -341,6 +341,7 @@ async def run(b, eng):
                 await p.click('[data-nav="2"]'); await p.wait_for_timeout(300)
                 ck(await p.locator('#f-title').count() == 1, f'{p.tag} paidonce {way}: saved, so the Post tab is a new form')
                 ck(not p.errs, f'{p.tag} paidonce {way} errs {p.errs}'); await c.close()
+        await asyncio.gather(size(390, 'dark'), size(320, 'light')) # separate browser contexts
 
     async def t_paidslow():
         # Pi Browser, sign-in never answers (15 s): Post and Explore both tell the money
